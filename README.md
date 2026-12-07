@@ -18,7 +18,7 @@ Built with Python, PySide6, and Paramiko.
 - **rsync fast path:** Delta transfers for SSH servers when rsync is available
 - **Verified uploads:** SHA-256 checks and staged remote replacement before source files can be moved to Trash
 - **Fast SSH transfers:** Use rclone parallel uploads or rsync when installed, with verified SFTP fallback
-- **Jellyfin integration:** Optionally scan after upload batches and monitored torrent downloads complete
+- **Jellyfin integration:** Optionally scan after upload batches and observed torrent completions
 - **Remote video conversion:** Convert to H.264, H.265, or VP9 with ffmpeg on the server
 - **Quick Fix:** Fix timestamps, change containers, or choose audio and subtitle tracks to keep without re-encoding. Apply container and timestamp fixes to multiple videos at once.
 - **Media metadata:** Edit NFO sidecar files, batch edit multiple files, infer TV details from common folder names, and keep matching NFO files beside renamed videos
@@ -30,7 +30,8 @@ Built with Python, PySide6, and Paramiko.
 - **Destination profiles:** Save a connection, destination folder, and duplicate
   handling as a one-click upload target
 - **Remote torrent downloads:** Send magnet links or `.torrent` files to qBittorrent
-  on an SSH server, monitor jobs, pause, resume, move, or remove them
+  on an SSH server, select files, inherit the explorer folder, and optionally remove
+  completed jobs while keeping downloaded data
 - **Auto-reconnect:** Detect dropped connections and reconnect in the background with a bounded retry count
 - **Sleep prevention:** Prevent sleep during active transfers where the platform supports it
 - **Menu bar and tray icon:** Hide the window while the app stays available, then reopen it from the Dock, taskbar, or menu bar
@@ -88,9 +89,9 @@ python main.py
 - SSH access to your server (key-based or password)
 - For Android: ADB installed (macOS: `brew install android-platform-tools`, Windows: [Android SDK Platform Tools](https://developer.android.com/tools/releases/platform-tools)) + USB Debugging enabled
 - For iOS: `pip install pymobiledevice3` + device unlocked and trusted
-- For IMDb metadata lookup (optional): a free [OMDb API key](https://www.omdbapi.com/apikey.aspx) and/or [TMDB API key](https://www.themoviedb.org/settings/api), entered in Settings → Files → Metadata Lookup
-- For Jellyfin scans (optional): enter the URL and API key in server settings, then choose the server default or a profile override
-- For remote torrent downloads (optional): run qBittorrent with its Web UI on an SSH server, then enter its Web UI credentials in that server's FileSling settings
+- For IMDb metadata lookup (optional): a free [OMDb API key](https://www.omdbapi.com/apikey.aspx) and/or [TMDB API key](https://www.themoviedb.org/settings/api), entered in Settings → General → Metadata Lookup
+- For Jellyfin scans (optional): enter the URL and API key in Settings → Server → Jellyfin, then choose the server default or a profile override
+- For remote torrent downloads (optional): run qBittorrent with its Web UI on an SSH server, then enter its Web UI credentials in Settings → Server → qBittorrent
 
 SSH connections require a trusted host key. Verify the server fingerprint, then connect once with your system SSH client so it is recorded in `~/.ssh/known_hosts`.
 
@@ -137,6 +138,14 @@ Stored at `~/.FileSling/config.json` (macOS/Linux) or `%APPDATA%\FileSling\confi
 }
 ```
 
+### Settings Window
+
+The Settings window is shared across the top-right gear, server editor, and
+Remote Torrent Downloads window. Its left navigation contains **General**,
+**Server**, **Destinations**, and **Appearance**. Server options have top tabs
+for **Connection**, **Transfer**, **Jellyfin**, and **qBittorrent**. Connection
+test feedback stays in the footer beside **Test Connection**.
+
 ### Metadata Lookup (IMDb)
 
 FileSling can auto-fill video metadata from an IMDb ID. In the Media Info dialog (right-click a video → **Edit Metadata**), enter an IMDb ID like `tt0983514` (or paste a full IMDb URL) and click **Fetch**. The fields populate for review before you save the `.nfo` file.
@@ -146,13 +155,13 @@ Two providers are used, in order:
 1. **OMDb** (primary): set `omdb_api_key`. Get a free key at [omdbapi.com/apikey.aspx](https://www.omdbapi.com/apikey.aspx) (activate it via the confirmation email).
 2. **TMDB** (fallback): set `tmdb_api_key`. Get a free key at [themoviedb.org/settings/api](https://www.themoviedb.org/settings/api). Used automatically when OMDb has no record for an ID (common for brand-new episodes).
 
-Keys are stored in the operating system credential store and entered via Settings → Files → Metadata Lookup. FileSling does not scrape IMDb; it uses these providers' public APIs.
+Keys are stored in the operating system credential store and entered via Settings → General → Metadata Lookup. FileSling does not scrape IMDb; it uses these providers' public APIs.
 
 Passwords, SSH key passphrases, and API keys are stored in the operating system credential store when available. Existing saved credentials are migrated automatically. The config file is written with private permissions and replaced atomically.
 
 ### Jellyfin Library Scans
 
-Enter the Jellyfin server URL and API key in the server's settings. Enable **Scan after uploads and torrents** for the server default, or set a different scan action on an individual destination profile. FileSling batches queued uploads and sends a library refresh request when the batch finishes. For remote torrents, FileSling requests a scan after it observes a job complete while the downloads window is open. This does not configure library paths or change Jellyfin's library settings.
+Enter the Jellyfin server URL and API key in Settings → Server → Jellyfin. Enable **Scan after uploads and torrents** for the server default, or set a different scan action on an individual destination profile. FileSling batches queued uploads and sends a library refresh request when the batch finishes. For remote torrents, FileSling requests a scan after it observes a job complete. When automatic removal is enabled, it can monitor completion while the downloads window is hidden, as long as FileSling remains running and connected. This does not configure library paths or change Jellyfin's library settings.
 
 ### Destination Profiles
 
@@ -162,6 +171,7 @@ references a saved server or device connection, remembers its remote folder, and
 ask about duplicate files, skip them, or overwrite them. Credentials stay with the
 saved connection. Uploads remain checksum verified. Profiles can inherit the
 connection's Jellyfin scan setting, scan after uploads and torrents, or disable the scan.
+Open Settings → Destinations to manage profiles, or use the toolbar dropdown.
 Wait for queued uploads to finish before changing destinations.
 
 ### Remote Torrent Downloads
@@ -171,18 +181,30 @@ on an SSH server. Torrent pieces download directly to the server. FileSling uses
 the existing SSH connection as a tunnel to qBittorrent's local Web UI, so the Web
 UI port does not need to be opened to FileSling over the network. Configure the
 qBittorrent Web UI port, username, password, and optional default download folder
-in the SSH server's settings. The password stays in the operating system credential
-store. Use **Settings** in the downloads window to edit the active server and reload
-credentials after saving. A selected destination profile supplies the initial
-download folder.
+in Settings → Server → qBittorrent. The same complete Settings window opens from the top-right
+gear, the server editor, or **Settings** in the downloads window. The torrent
+button opens directly on the active server's qBittorrent settings, then reloads credentials
+after saving. The password stays in the operating system credential store.
+General preferences, server settings, destination profiles, and appearance are
+grouped in that Settings window.
+Opening torrent downloads from the remote explorer uses
+its current folder. Otherwise, a destination profile supplies the initial folder,
+with the saved qBittorrent folder as the fallback.
 
-Open **Remote Torrent Downloads** from the toolbar or File menu. Jobs continue in
-qBittorrent if FileSling closes. While the downloads window is open, FileSling
-refreshes status and can request a Jellyfin library scan when a job completes, if
-Jellyfin scanning is enabled for that server or destination profile. qBittorrent
-keeps control of downloaded files so seeding can continue. Use **Move Selected**
-to change a torrent's folder through qBittorrent, or choose whether removal keeps
-or deletes its downloaded data.
+Open **Remote Torrent Downloads** from the toolbar or File menu. Select a job and
+choose **Files...** to skip unwanted files. In the server settings, you can enable
+**Remove completed FileSling jobs** to remove each FileSling-added job from
+qBittorrent at 100% while keeping its downloaded files. This stops seeding.
+Monitoring continues while FileSling is running and connected, even when the
+downloads window is hidden. Jobs continue in qBittorrent if FileSling closes and
+are removed after FileSling reconnects. FileSling can request a Jellyfin scan when
+it observes a completion, if scanning is enabled for that server or destination
+profile. Use **Move Selected** to change a torrent's folder through qBittorrent,
+or choose whether manual removal keeps or deletes its downloaded data.
+
+To limit uploads to peers, set a global upload speed limit in qBittorrent's Web UI.
+That limit affects every torrent on the server. qBittorrent's upload controls are
+documented in its [WebUI API guide](https://github.com/qbittorrent/qBittorrent/wiki/WebUI-API-%28qBittorrent-4.1%29).
 Keep the Web UI port blocked from the public internet; SSH tunneling does not
 change qBittorrent's own network listener or firewall rules. See the
 [remote torrent download guide](docs/user-guides/remote-torrent-downloads.md).

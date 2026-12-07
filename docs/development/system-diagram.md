@@ -1,6 +1,6 @@
 # System Diagram
 
-> **Last updated:** November 2026: Version 3.8.0
+> **Last updated:** December 2026: Version 3.8.0
 
 ## High-Level Architecture
 
@@ -15,6 +15,7 @@ graph TB
         VCM[VideoConvertManager]
         SS[SettingsWindow]
         TD[TorrentDownloadsDialog]
+        TFD[TorrentFilesDialog]
     end
 
     subgraph Dialogs["Dialogs"]
@@ -141,6 +142,7 @@ graph TB
     TC --> TW
     TC --> TQS
     TD --> TDC
+    TDC --> TFD
     TDC --> TOW
     TOW --> TDS
     TDS --> QBC
@@ -211,6 +213,14 @@ graph TB
     NFW --> SFTP
 ```
 
+## Settings Navigation
+
+The Settings window has left navigation for General, Server, Destinations, and
+Appearance. Server contains top tabs for Connection, Transfer, Jellyfin, and
+qBittorrent. Connection test status appears in the footer beside the test button.
+Destination profiles use the same management widget from Settings and the main
+window toolbar.
+
 ## Remote Torrent Download Flow
 
 ```mermaid
@@ -228,6 +238,7 @@ sequenceDiagram
     participant Jellyfin as Jellyfin HTTP API
 
     User->>Dialog: Add magnet link or local .torrent file
+    Note over Dialog,Controller: Explorer folder or active destination profile supplies the initial server path
     Dialog->>Controller: Add request with optional server folder
     Controller->>Worker: Start operation on QThread
     Worker->>Service: Run torrent operation
@@ -238,11 +249,30 @@ sequenceDiagram
     Client-->>Worker: Return result
     Worker-->>Controller: Emit result on UI thread
     Controller-->>Dialog: Update status and job list
+    opt User skips files from a multi-file torrent
+        User->>Dialog: Open Files
+        Dialog->>Controller: Request torrent file list
+        Controller-->>Dialog: Show files, sizes, and priorities
+        User->>Dialog: Apply selected files
+        Dialog->>Controller: Set file priorities
+        Controller->>Worker: Start priority update
+        Worker->>Service: Set file priorities
+        Service->>Client: Build priority request
+        Client->>SSH: Open direct-tcpip channel
+        SSH->>QB: Mark unchecked files Do not download
+    end
     QB->>Peers: Request torrent pieces
     Peers-->>QB: Send torrent pieces
     QB->>Disk: Write downloaded media
     opt FileSling observes completion and Jellyfin refresh is enabled
         Controller->>Jellyfin: Request library refresh
+    end
+    opt Automatic removal is enabled and FileSling is connected
+        Controller->>Worker: Start automatic removal
+        Worker->>Service: Remove completed job, keep data
+        Service->>Client: Build removal request
+        Client->>SSH: Open direct-tcpip channel
+        SSH->>QB: Remove FileSling-managed job
     end
 ```
 

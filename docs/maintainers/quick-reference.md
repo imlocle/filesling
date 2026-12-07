@@ -31,8 +31,10 @@ src/clients/       Remote device and protocol clients
 src/config/        Settings model and persistence
 src/controllers/   UI event routing and application workflows
 src/models/        Shared data models and errors
+src/repositories/  JSON and transfer queue persistence
 src/platform/      Operating system integrations
 src/services/      Connection, transfer, metadata, and utility services
+src/utils/         Shared helpers, logging, and Qt worker lifecycle
 src/views/         Windows and dialogs
 src/widgets/       Reusable interface components
 src/workers/       Background tasks

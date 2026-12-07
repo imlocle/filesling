@@ -1,6 +1,6 @@
 # Known Issues and Audit Notes
 
-> **Last updated:** November 2026: Version 3.8.0
+> **Last updated:** December 2026: Version 3.8.0
 
 This file contains findings from earlier audits. The unchecked items have not
 all been reproduced against the current code, so treat them as candidates for
@@ -11,10 +11,23 @@ with secrets removed.
 For planned work, see the [roadmap](roadmap.md). Recent fixes are in the
 [changelog](changelog.md).
 
-## Confirmed current issues
+## Reports awaiting reproduction
 
-No issues have been confirmed in this document against the 3.8.0 codebase.
-The older audit findings below are retained as investigation leads.
+- **macOS Qt worker-thread segmentation fault (reported twice on December 7,
+  2026):** Both reports show `EXC_BAD_ACCESS` in `QObject::~QObject()` on an
+  unnamed `QThread`, without a Python traceback or symbol identifying the
+  worker. The first report occurred while a modal dialog was open; the second
+  occurred while the UI thread was idle. Explorer load/search replacement is
+  serialized, worker wrapper references are retained until Qt emits
+  `QObject.destroyed`, and worker threads now have descriptive names. The exact
+  cause remains unconfirmed until the user's action can be reproduced or a new
+  report identifies the worker.
+
+## Other confirmed current issues
+
+No additional issues have been confirmed against the 3.8.0 codebase. The
+unresolved macOS crash report above remains under investigation. Older audit
+findings below are retained as leads that need revalidation.
 
 ---
 

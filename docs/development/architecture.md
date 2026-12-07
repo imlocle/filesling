@@ -1,6 +1,6 @@
 # Architecture
 
-> **Last updated:** November 2026: Version 3.8.0
+> **Last updated:** December 2026: Version 3.8.0
 
 ## Overview
 
@@ -36,6 +36,7 @@ src/
 │   ├── media.py                       Media inspection and repair options
 │   ├── server_config.py               Typed server settings model
 │   ├── torrent.py                     qBittorrent job status model
+│   ├── torrent_file.py                File entry and priority in a torrent job
 │   └── transfer.py                    Queued upload model
 ├── repositories/
 │   ├── activity_history_repository.py Activity JSON persistence
@@ -74,6 +75,7 @@ src/
 │   ├── json_file.py                   Atomic JSON read/write helpers
 │   ├── logging_signal.py              Qt signal logger + JSON error log
 │   ├── media_path.py                  TV metadata hints from media paths
+│   ├── qt_worker_lifecycle.py         Retains PySide wrappers through native QObject deletion
 │   └── theme.py                       Theme management
 ├── views/
 │   ├── dialogs/
@@ -86,9 +88,10 @@ src/
 │   │   ├── quick_fix_dialog.py        Container change, timestamps, audio/subtitle selection
 │   │   ├── track_selection_widget.py  Shared audio and subtitle track picker
 │   │   ├── torrent_downloads_dialog.py qBittorrent job list and controls
+│   │   ├── torrent_files_dialog.py    Select files to download from a torrent
 │   │   └── server_selection_dialog.py Server picker on launch / server switch
 │   ├── main_window.py                 Main app window (toolbar, explorer, queue)
-│   └── settings_window.py             Settings editor (connection, files, appearance)
+│   └── settings_window.py             Unified settings: General, Server, Destinations, Appearance
 ├── widgets/
 │   ├── bookmarks_bar.py               Quick-access folder bookmarks
 │   ├── connection_form_widget.py      Reusable SSH/ADB/iOS connection form
@@ -136,7 +139,9 @@ The main persistence paths are `Settings → SettingsRepository`,
 
 Destination profiles store a connection ID, remote folder, duplicate policy, and
 optional Jellyfin scan override. They reuse the server's credentials and transfer
-integrity checks.
+integrity checks. A selected SSH profile can also provide the initial folder for
+remote torrent downloads. Opening torrent downloads from the explorer uses its
+current folder instead.
 The profile service validates records, while the settings repository persists them
 inside the existing user configuration file.
 
@@ -378,15 +383,24 @@ This eliminates thread contention: Paramiko SFTP is NOT thread-safe, so each con
 | QuickFixWorker   | Quick Fix ffmpeg execution                    | own SSH session    |
 | HealthTimer      | Connection keepalive + latency (15s interval) | sftp_client        |
 
+## Worker Lifetime and Cleanup
+
+Background QObject workers have descriptive thread names and are retained by
+`retain_worker_until_destroyed()` until Qt emits `QObject.destroyed`. The shared
+keeper prevents Shiboken from collecting a Python wrapper while Qt still has a
+deferred native deletion pending. Explorer directory and search tasks also queue
+new work until an active SFTP worker exits, avoiding premature worker teardown
+and overlapping calls on the same SFTP client.
+
 ### Threading Pattern: Quick Fix
 
-Quick Fix uses the safe `worker.done → thread.quit → thread.finished` pattern:
+Quick Fix uses the `worker.done → thread.quit → thread.finished` pattern:
 
 1. `thread.started` → `worker.run()` (runs on worker thread)
 2. Worker stores result in instance attributes, emits `done` signal
 3. `worker.done` → `thread.quit` (Qt queues this properly)
 4. `thread.finished` → `on_thread_finished()` (guaranteed main thread: safe for UI)
-5. Cleanup: `worker.deleteLater()`, `thread.deleteLater()`
+5. Clean up the worker and thread after completion; the shared lifecycle keeper holds the Python wrapper until Qt confirms native destruction.
 
 This avoids cross-thread violations (no `self.thread().quit()` from within the worker, no UI calls from worker thread).
 
@@ -432,15 +446,14 @@ This avoids cross-thread violations (no `self.thread().quit()` from within the w
 
 ## Settings UI
 
-- Tabbed interface: Connection, Files, Appearance
-- Connection tab scrollable for smaller monitors
-- macOS-style toggle switches (`ToggleSwitch` widget) for all boolean settings
-- Theme dropdown applies immediately (live preview)
-- "Test Connection" button in footer alongside Cancel/Save
-- Per-server settings: download directory, extension filter
-- Per-server Jellyfin URL and API key can trigger a debounced scan after uploads and monitored torrents
-- Per-server qBittorrent Web UI credentials and port control remote downloads over SSH
-- Metadata Lookup section (Files tab): OMDb key (primary) + TMDB key (fallback), password-masked
+- One Settings window uses left navigation for General, Server, Destinations, and Appearance.
+- Server settings use top tabs for Connection, Transfer, Jellyfin, and qBittorrent. The optional integrations stay separate from required connection settings.
+- The Connection tab is scrollable for smaller monitors. Its test result appears in the footer beside **Test Connection**.
+- qBittorrent's Web UI port is a validated text field, so scrolling the form cannot change the port.
+- A server setting can remove FileSling-managed qBittorrent jobs at 100% while keeping their data. Monitoring continues while FileSling is connected, even when the torrent window is hidden.
+- Metadata Lookup is under General. It uses OMDb first and TMDB as a fallback, with password-masked key fields.
+- macOS-style toggle switches (`ToggleSwitch` widget) are used for boolean settings.
+- Theme changes apply immediately as a live preview.
 
 ## Theming
 

@@ -1,6 +1,6 @@
 # Feature Idea: Download Torrents Directly to the Raspberry Pi
 
-**Status:** Initial qBittorrent integration implemented for FileSling 3.8.0
+**Status:** Initial integration is in FileSling 3.8.0. Follow-up torrent controls are implemented in unreleased work.
 **User workflow:** Torrent locally, then use FileSling to transfer the media to a Raspberry Pi running Jellyfin.
 
 ## Current Raspberry Pi setup
@@ -29,29 +29,34 @@ There is an important network detail: when the computer and Pi are on the same h
 3. Choose a server-side folder, optionally using the selected destination profile.
 4. FileSling submits the job to qBittorrent on the Pi and shows its status in a download window.
 5. The Pi downloads the data directly to the chosen folder.
-6. When complete, FileSling can request a Jellyfin library refresh if it observes completion while the window is open. qBittorrent retains control of the file if it is still seeding.
+6. Optionally remove FileSling-added jobs when they reach 100%, keeping the downloaded files and stopping seeding.
+7. Select which files in a multi-file torrent should download.
+8. FileSling can request a Jellyfin library refresh when it observes completion.
 
 ## Implemented in FileSling 3.8.0
 
 - FileSling connects to qBittorrent's Web UI API on the SSH server through an SSH direct channel to `127.0.0.1`.
 - The server-specific settings store the Web UI port, username, and download folder. The password is stored in the OS credential store.
-- A Settings button in the remote downloads window opens the active SSH server's settings and reloads qBittorrent credentials after saving.
+- The Settings button in the remote downloads window opens the unified Settings window on the active server tab and reloads qBittorrent credentials after saving.
 - Users can add a magnet link or a local `.torrent` file, view the qBittorrent job list, pause, resume, relocate, and remove jobs.
 - Removing a job can keep its downloaded data or delete it after confirmation.
 - A selected destination profile provides the initial server-side download folder.
 - When a job completes while the remote downloads window is open, FileSling can request a Jellyfin refresh using the existing server or profile setting.
 - The qBittorrent service owns download and seed work, so jobs continue if FileSling closes.
+- New FileSling jobs carry a management tag. An opt-in setting removes those jobs at 100% while keeping downloaded data.
+- With automatic removal enabled, completion monitoring continues while FileSling is running and connected, even when the torrent window is hidden.
+- The torrent window can load a job's file list and change qBittorrent file priorities, including **Do not download**.
+- Opening torrent controls from the remote explorer uses the current remote folder as the download path.
 
-This separates control from payload: FileSling sends a small torrent job and receives status updates, while the torrent data travels directly between peers and the Pi. FileSling currently detects completion for Jellyfin refreshes only while its remote downloads window is open.
+This separates control from payload: FileSling sends a small torrent job and receives status updates, while the torrent data travels directly between peers and the Pi. When automatic removal is enabled, it runs while FileSling is connected. Jobs that finish while the app is closed are removed after the next connection, but Jellyfin scans still require FileSling to observe the completion transition.
 
 The first integration targets an already running qBittorrent Web UI. FileSling does not install or configure a torrent client or verify the server-side destination before adding the job.
 
 ## Follow-up ideas
 
-- Should downloads go into a staging folder and move after completion, or should the torrent client manage the completed path so seeding continues?
 - Should destination profiles also select a qBittorrent category?
-- Should FileSling keep monitoring completion when the downloads window is closed, and request scans for jobs that finish while FileSling is not open?
 - Should the status view include remaining size, ETA, seeders, and peers?
+- Should FileSling provide a per-server upload speed cap for all qBittorrent jobs?
 
 ## Security and reliability considerations
 
@@ -64,4 +69,4 @@ The first integration targets an already running qBittorrent Web UI. FileSling d
 
 ## Milestone status
 
-The initial qBittorrent milestone is implemented. Keep the existing FileSling upload and download workflows unchanged while considering the follow-up ideas above.
+The first qBittorrent milestone and the completion, destination, and file-selection follow-ups are implemented in the current working tree. Keep the existing FileSling upload and download workflows unchanged while considering the remaining ideas above.

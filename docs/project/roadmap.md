@@ -1,10 +1,19 @@
 # FileSling: Roadmap
 
-> **Last updated:** November 2026: Version 3.8.0
+> **Last updated:** December 2026: Version 3.8.0
 >
 > Completed work is listed in the [changelog](changelog.md). Potential issues from older audits are in [known issues](known-issues.md) and need revalidation.
 
 ---
+
+## Completed for the next release
+
+- [x] Use the remote explorer's current folder as the torrent download path.
+- [x] Optionally remove completed FileSling torrent jobs while keeping downloaded files.
+- [x] Monitor completion while FileSling remains connected and the torrent window is hidden when automatic removal is enabled.
+- [x] View torrent file contents and skip unwanted files.
+- [x] Organize settings with a left navigation, top-level server tabs, and footer connection feedback.
+- [x] Defer explorer loads and searches until the active worker thread has finished.
 
 ## Completed in 3.8.0
 
@@ -182,4 +191,4 @@
 
 ---
 
-_Last updated: November 2026_
+_Last updated: December 2026_

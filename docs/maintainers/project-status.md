@@ -1,6 +1,6 @@
 # Project Status
 
-> Reviewed: November 2026
+> Reviewed: December 2026
 > Package version in the repository: 3.8.0
 
 This is a snapshot of the repository configuration and documentation. It records what is configured, not whether a CI run or release succeeded on the review date.
@@ -13,7 +13,8 @@ This is a snapshot of the repository configuration and documentation. It records
 - Remote NFO sidecars are prefetched into an in-memory folder cache for detail panel metadata.
 - SSH uploads use staged replacement and SHA-256 verification. Folder uploads include hidden files.
 - Optional per-server Jellyfin refresh requests run after queued uploads finish.
-- qBittorrent jobs can be submitted and managed through an SSH tunnel to the server's local Web UI.
+- qBittorrent jobs can be submitted and managed through SSH, including file selection, explorer-based download paths, and optional removal after completion while preserving downloaded files.
+- General preferences, server connection and transfer options, optional Jellyfin and qBittorrent settings, saved destinations, and appearance share one Settings window.
 - SSH host keys are checked against the user's `known_hosts` file. Credentials use the platform credential store when available.
 
 ## Automation configured in this repository
@@ -30,7 +31,8 @@ The workflows describe automation. Check the latest GitHub Actions run before tr
 - The Windows release workflow builds a Windows artifact. The workflow does not run the quality suite on Windows or establish full Windows runtime coverage.
 - `rclone` and `rsync` are optional SSH transfer paths. FileSling verifies output and falls back to the next method if an optimized path is unavailable or fails.
 - Jellyfin refresh requires a reachable Jellyfin server, a valid API key, and a library already configured to watch the uploaded destination.
-- Torrent downloads continue in qBittorrent after FileSling closes. Completion-triggered Jellyfin scans are detected only while the remote downloads window is open.
+- Torrent downloads continue in qBittorrent after FileSling closes. Automatic removal resumes when FileSling reconnects; Jellyfin scans still require FileSling to observe the completion transition.
+- Two December macOS crash reports show the same Qt worker-thread `QObject` segmentation fault. The app now retains Python wrappers until Qt confirms native object destruction and names worker threads, but the specific worker and root cause still need reproduction to confirm the fix.
 - The project does not provide cloud object storage or a hosted database. FileSling connects to storage that the user operates or has access to.
 
 ## Related documentation

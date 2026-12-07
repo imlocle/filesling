@@ -1,6 +1,6 @@
 # Dependency Management Guide
 
-> **Reviewed:** November 2026. Current package version: 3.8.0.
+> **Reviewed:** December 2026. Current package version: 3.8.0.
 
 ## Overview
 

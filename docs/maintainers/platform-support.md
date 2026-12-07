@@ -1,6 +1,6 @@
 # Platform Support
 
-> Reviewed: November 2026
+> Reviewed: December 2026
 
 FileSling has a platform abstraction layer for operating system integrations. The repository currently includes macOS and Windows implementations, plus base fallbacks for unsupported platforms.
 

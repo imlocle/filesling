@@ -1,18 +1,46 @@
 # FileSling: Changelog
 
-> **Reviewed:** November 2026. Current package version: 3.8.0.
+> **Reviewed:** December 2026. Current package version: 3.8.0.
 >
 > For planned work, see [the roadmap](roadmap.md).
 > For audit candidates that need current triage, see [known issues](known-issues.md).
 
 ---
 
+## Unreleased
+
+### Settings
+
+- [x] Combined global preferences and per-server connection, Jellyfin, and qBittorrent options in the same Settings window
+- [x] Added destination profile management as a Settings tab using the same editor as the toolbar destination picker
+- [x] Made the top-right gear open Server settings and the torrent window's Settings button open qBittorrent settings directly
+- [x] Replaced the top tab strip with a left-side Settings navigation
+- [x] Added top tabs within Server to separate connection, transfer, and optional Jellyfin and qBittorrent settings
+- [x] Moved connection test feedback into the footer beside the Test Connection button
+- [x] Added an explicit per-server option to inherit the global transfer cleanup default
+- [x] Changed the qBittorrent Web UI port from a scrollable spinner to a validated text field
+
+### Reliability
+
+- [x] Queue explorer folder loads and searches so active worker objects are not discarded while their QThreads are still running
+- [x] Retain PySide worker wrappers until Qt emits `QObject.destroyed` to reduce the risk of Python garbage collection racing native deferred deletion
+- [x] Name background QThreads so future native crash reports can identify the responsible operation
+- [x] Record two December macOS Qt segmentation fault reports for follow-up reproduction; neither report identifies a specific worker
+
+### Remote Torrent Downloads
+
+- [x] Use the current remote explorer folder when opening torrent downloads
+- [x] Add an opt-in setting to remove FileSling-added torrent jobs at 100% while keeping downloaded files
+- [x] Continue automatic-removal monitoring while FileSling is running and connected, including with the torrent window hidden
+- [x] Show torrent file lists and allow files to be skipped through qBittorrent file priorities
+- [x] Document qBittorrent upload speed and share-ratio controls
+
 ## 3.8.0 (November 2026)
 
 ### Remote Torrent Downloads
 
 - [x] Added qBittorrent Web UI settings for each SSH server, with the password stored in the OS credential store
-- [x] Added a Settings button to the remote downloads window to edit the active server and reload qBittorrent credentials
+- [x] Added a Settings button to the remote downloads window to open server options and reload qBittorrent credentials
 - [x] Keep torrent submission available during status polling, queue submitted actions, and coalesce redundant refreshes
 - [x] Set a predictable 10-second auto-refresh interval for torrent status
 - [x] Added a remote download window for magnet links, `.torrent` files, job status, pause, resume, move, and removal

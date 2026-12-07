@@ -126,6 +126,57 @@ FileSling writes `.nfo` sidecar files next to video files. Jellyfin reads these 
 
 In Jellyfin Library settings, ensure "Nfo" is enabled under Metadata Readers. FileSling can optionally request a library refresh after its queued uploads finish. Configure the Jellyfin URL and API key in the server's FileSling settings. The refresh does not configure library paths.
 
+## qBittorrent Downloads to the Media Drives
+
+FileSling can send a magnet link or `.torrent` file to qBittorrent on the Pi so
+the Pi downloads the media directly. qBittorrent runs as its own service account,
+so check that account and group before choosing a server download folder:
+
+```bash
+sudo systemctl show qbittorrent-nox.service -p User -p Group
+id qbittorrent
+findmnt -T /mnt/external -o TARGET,SOURCE,FSTYPE,OPTIONS
+findmnt -T /mnt/external2 -o TARGET,SOURCE,FSTYPE,OPTIONS
+```
+
+The service account must be able to write to the mounted drive. For exFAT, Linux
+mount options set the visible owner and permissions; `chown` does not persist
+ownership on the drive. In `/etc/fstab`, use the Pi user's UID and qBittorrent's
+primary group GID. The values below match one Raspberry Pi setup; get your own
+values from `id pi` and `id qbittorrent`:
+
+```fstab
+UUID=YOUR-DRIVE-UUID /mnt/external exfat defaults,uid=1000,gid=124,fmask=0002,dmask=0002 0 0
+UUID=YOUR-SECOND-DRIVE-UUID /mnt/external2 exfat defaults,uid=1000,gid=124,fmask=0002,dmask=0002 0 0
+```
+
+`fmask=0002` and `dmask=0002` allow the qBittorrent group to write while keeping
+the files readable and directories accessible to Jellyfin. Replace both example
+IDs with values from the Pi. After editing `fstab`, remount each drive so the new
+options take effect. Make sure no active job is using either drive first:
+
+```bash
+sudo systemctl daemon-reload
+sudo umount /mnt/external
+sudo umount /mnt/external2
+sudo mount /mnt/external
+sudo mount /mnt/external2
+```
+
+Confirm the mounted options and write access before using FileSling:
+
+```bash
+findmnt -T /mnt/external -o TARGET,OPTIONS
+findmnt -T /mnt/external2 -o TARGET,OPTIONS
+sudo -u qbittorrent test -w /mnt/external && echo writable || echo not-writable
+sudo -u qbittorrent test -w /mnt/external2 && echo writable || echo not-writable
+```
+
+Choose a qBittorrent folder inside a Jellyfin library, such as
+`/mnt/external/Movies`. FileSling's **Remote Torrent Downloads** guide covers
+setup and controls. Keep the qBittorrent Web UI port blocked from the public
+internet; FileSling reaches it through the SSH connection.
+
 ## SSH Access (for FileSling)
 
 ```bash
