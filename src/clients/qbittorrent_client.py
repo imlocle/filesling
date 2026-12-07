@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 from paramiko import Transport
 
 from src.models.torrent import TorrentInfo
+from src.models.torrent_file import TorrentFile
 
 REQUEST_TIMEOUT_SECONDS = 8
 
@@ -90,9 +91,7 @@ class QBittorrentClient:
 
     def list_torrents(self) -> list[TorrentInfo]:
         self._ensure_login()
-        _, _, body = self._request(
-            "GET", "/api/v2/torrents/info", authenticated=True
-        )
+        _, _, body = self._request("GET", "/api/v2/torrents/info", authenticated=True)
         try:
             records = json.loads(body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -107,9 +106,33 @@ class QBittorrentClient:
             if isinstance(record, dict) and record.get("hash")
         ]
 
+    def list_torrent_files(self, torrent_hash: str) -> list[TorrentFile]:
+        """Return the files known for one torrent."""
+        self._ensure_login()
+        safe_hash = self._validate_hash(torrent_hash)
+        _, _, body = self._request(
+            "GET",
+            f"/api/v2/torrents/files?{urlencode({'hash': safe_hash})}",
+            authenticated=True,
+        )
+        try:
+            records = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise RuntimeError(
+                "qBittorrent returned an invalid torrent file list"
+            ) from error
+        if not isinstance(records, list):
+            raise RuntimeError("qBittorrent returned an unexpected file list")
+        return [
+            TorrentFile.from_api(record)
+            for record in records
+            if isinstance(record, dict)
+        ]
+
     def add_magnet(self, magnet_link: str, save_path: str = "") -> None:
         self._ensure_login()
-        fields = [("urls", magnet_link)]
+        self._ensure_filesling_tag()
+        fields = [("urls", magnet_link), ("tags", "FileSling")]
         if save_path:
             fields.extend(
                 [
@@ -124,7 +147,8 @@ class QBittorrentClient:
         self, filename: str, contents: bytes, save_path: str = ""
     ) -> None:
         self._ensure_login()
-        fields: list[Tuple[str, str]] = []
+        self._ensure_filesling_tag()
+        fields: list[Tuple[str, str]] = [("tags", "FileSling")]
         if save_path:
             fields.extend(
                 [
@@ -160,6 +184,25 @@ class QBittorrentClient:
         )
         self._post_form("/api/v2/torrents/setLocation", body)
 
+    def set_file_priority(
+        self, torrent_hash: str, file_indexes: list[int], priority: int
+    ) -> None:
+        """Set the same qBittorrent priority for a group of torrent files."""
+        if priority not in (0, 1):
+            raise ValueError("File priority must be 0 or 1")
+        indexes = sorted(set(file_indexes))
+        if not indexes or any(index < 0 for index in indexes):
+            raise ValueError("Choose one or more valid torrent files")
+        self._ensure_login()
+        body = urlencode(
+            {
+                "hash": self._validate_hash(torrent_hash),
+                "id": "|".join(str(index) for index in indexes),
+                "priority": str(priority),
+            }
+        )
+        self._post_form("/api/v2/torrents/filePrio", body)
+
     def _remove(self, torrent_hash: str, delete_files: bool) -> None:
         self._ensure_login()
         body = urlencode(
@@ -186,6 +229,10 @@ class QBittorrentClient:
         result = response_body.decode("utf-8", "replace").strip()
         if result and result.lower() not in ("ok.", "ok"):
             raise RuntimeError(f"qBittorrent could not add the torrent: {result}")
+
+    def _ensure_filesling_tag(self) -> None:
+        body = urlencode({"tags": "FileSling"})
+        self._post_form("/api/v2/torrents/createTags", body)
 
     def _post_form(self, endpoint: str, body: str) -> None:
         self._request(

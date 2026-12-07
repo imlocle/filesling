@@ -10,8 +10,8 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
     QFileDialog,
-    QHeaderView,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -32,6 +32,7 @@ class TorrentDownloadsDialog(QDialog):
     refresh_requested = Signal()
     add_magnet_requested = Signal(str, str)
     add_file_requested = Signal(str, str)
+    files_requested = Signal(str)
     pause_requested = Signal(str)
     resume_requested = Signal(str)
     remove_requested = Signal(str)
@@ -107,9 +108,7 @@ class TorrentDownloadsDialog(QDialog):
         self.torrent_table.setSelectionMode(
             QAbstractItemView.SelectionMode.SingleSelection
         )
-        self.torrent_table.setEditTriggers(
-            QAbstractItemView.EditTrigger.NoEditTriggers
-        )
+        self.torrent_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.torrent_table.verticalHeader().setVisible(False)
         header_view = self.torrent_table.horizontalHeader()
         header_view.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -121,6 +120,8 @@ class TorrentDownloadsDialog(QDialog):
         layout.addWidget(self.torrent_table, stretch=1)
 
         action_row = QHBoxLayout()
+        self.files_button = QPushButton("Files...")
+        self.files_button.clicked.connect(self._show_files)
         self.pause_button = QPushButton("Pause")
         self.pause_button.clicked.connect(self._pause_selected)
         self.resume_button = QPushButton("Resume")
@@ -131,6 +132,7 @@ class TorrentDownloadsDialog(QDialog):
         self.delete_data_button.clicked.connect(self._delete_selected)
         self.refresh_button = QPushButton("Refresh")
         self.refresh_button.clicked.connect(self.refresh_requested.emit)
+        action_row.addWidget(self.files_button)
         action_row.addWidget(self.pause_button)
         action_row.addWidget(self.resume_button)
         action_row.addWidget(self.remove_button)
@@ -158,6 +160,10 @@ class TorrentDownloadsDialog(QDialog):
     def save_path(self) -> str:
         """Return the optional server-side folder entered by the user."""
         return self.save_path_input.text().strip()
+
+    def set_save_path(self, path: str) -> None:
+        """Set the folder used for new downloads and move operations."""
+        self.save_path_input.setText(path)
 
     def set_torrents(self, torrents: list[TorrentInfo]) -> None:
         """Replace the visible list while preserving the selected torrent."""
@@ -194,9 +200,7 @@ class TorrentDownloadsDialog(QDialog):
     def set_status(self, message: str) -> None:
         self.status_label.setText(message)
 
-    def set_busy(
-        self, busy: bool, message: str = "", allow_add: bool = False
-    ) -> None:
+    def set_busy(self, busy: bool, message: str = "", allow_add: bool = False) -> None:
         self._busy = busy
         if message:
             self.set_status(message)
@@ -266,6 +270,11 @@ class TorrentDownloadsDialog(QDialog):
         if torrent_hash:
             self.pause_requested.emit(torrent_hash)
 
+    def _show_files(self) -> None:
+        torrent_hash = self.selected_hash()
+        if torrent_hash:
+            self.files_requested.emit(torrent_hash)
+
     def _resume_selected(self) -> None:
         torrent_hash = self.selected_hash()
         if torrent_hash:
@@ -334,6 +343,7 @@ class TorrentDownloadsDialog(QDialog):
             )
         )
         self.pause_button.setEnabled(has_selection and not is_paused and not self._busy)
+        self.files_button.setEnabled(has_selection and not self._busy)
         self.resume_button.setEnabled(has_selection and is_paused and not self._busy)
         self.remove_button.setEnabled(has_selection and not self._busy)
         self.delete_data_button.setEnabled(has_selection and not self._busy)

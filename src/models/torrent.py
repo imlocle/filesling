@@ -35,6 +35,24 @@ class TorrentInfo:
     download_speed: int
     upload_speed: int
     save_path: str
+    tags: str = ""
+
+    @property
+    def is_filesling_managed(self) -> bool:
+        """Whether FileSling added this torrent job."""
+        return any(
+            tag.strip().casefold() == "filesling" for tag in self.tags.split(",")
+        )
+
+    @property
+    def is_download_complete(self) -> bool:
+        """Whether qBittorrent finished downloading and checking this torrent."""
+        normalized_state = self.state.casefold()
+        return (
+            self.progress >= 0.999
+            and not normalized_state.startswith("checking")
+            and normalized_state not in ("error", "missingfiles")
+        )
 
     @classmethod
     def from_api(cls, data: Mapping[str, object]) -> "TorrentInfo":
@@ -47,4 +65,5 @@ class TorrentInfo:
             download_speed=max(0, _as_integer(data.get("dlspeed"))),
             upload_speed=max(0, _as_integer(data.get("upspeed"))),
             save_path=_as_string(data.get("save_path")),
+            tags=_as_string(data.get("tags")),
         )

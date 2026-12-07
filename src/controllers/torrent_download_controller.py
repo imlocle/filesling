@@ -8,11 +8,15 @@ from PySide6.QtCore import QObject, QThread, QTimer
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from src.config.settings import Settings
+from src.models.server_config import ServerConfig
 from src.models.torrent import TorrentInfo
+from src.models.torrent_file import TorrentFile
 from src.services.connection_manager_service import ConnectionManagerService
 from src.utils.constants import CONN_TYPE_SSH
 from src.utils.logging_signal import logger
+from src.utils.qt_worker_lifecycle import retain_worker_until_destroyed
 from src.views.dialogs.torrent_downloads_dialog import TorrentDownloadsDialog
+from src.views.dialogs.torrent_files_dialog import TorrentFilesDialog
 from src.workers.torrent_operation_worker import TorrentOperationWorker
 
 if TYPE_CHECKING:
@@ -45,19 +49,80 @@ class TorrentDownloadController(QObject):
         self._operation = ""
         self._operation_failed = False
         self._refresh_after_operation = False
-        self._pending_operations: list[tuple[str, str, str]] = []
+        self._operation_value = ""
+        self._pending_operations: list[tuple[str, str, str, Optional[list[int]]]] = []
         self._has_snapshot = False
         self._previous_progress: dict[str, float] = {}
+        self._current_torrents: dict[str, TorrentInfo] = {}
+        self._auto_remove_completed = False
+        self._auto_remove_pending: set[str] = set()
+        self._background_monitor_timer = QTimer(self)
+        self._background_monitor_timer.setInterval(10000)
+        self._background_monitor_timer.timeout.connect(self._refresh_for_auto_remove)
 
-    def open_dialog(self) -> None:
+    def on_connected(self) -> None:
+        """Start completion monitoring for the active SSH server, if enabled."""
+        server_id = self._settings.config.current_server_id
+        if self._dialog is not None and self._server_id != server_id:
+            self._dialog.stop_auto_refresh()
+            self._dialog.hide()
+            self._dialog.deleteLater()
+            self._dialog = None
+        if self._server_id != server_id:
+            self._previous_progress.clear()
+            self._current_torrents.clear()
+            self._auto_remove_pending.clear()
+            self._pending_operations.clear()
+            self._has_snapshot = False
+
+        self._server_id = server_id
+        config = self._settings.get_server_config(server_id)
+        self._auto_remove_completed = bool(
+            config and config.is_ssh and config.qbittorrent_auto_remove_completed
+        )
+        self._webui_username = ""
+        self._webui_password = ""
+        if config is not None:
+            self._webui_port = config.qbittorrent_webui_port
+            self._webui_username = config.qbittorrent_username
+            self._webui_password = (
+                self._settings.get_server_secret(server_id, "qbittorrent_password")
+                or ""
+            )
+        self._jellyfin_override = None
+        profile_controller = getattr(self._view, "destination_profile_controller", None)
+        profile = (
+            profile_controller.get_active_profile() if profile_controller else None
+        )
+        if profile and profile.server_id == server_id:
+            self._jellyfin_override = profile.refresh_jellyfin
+
+        self._sync_refresh_timers()
+        if (
+            self._auto_remove_completed
+            and self._webui_username.strip()
+            and self._webui_password
+        ) or (self._dialog is not None and self._dialog.isVisible()):
+            self.refresh()
+
+    def on_disconnected(self) -> None:
+        """Pause qBittorrent polling until the SSH connection returns."""
+        self._background_monitor_timer.stop()
+        self._pending_operations.clear()
+        self._auto_remove_pending.clear()
+        if self._dialog is not None:
+            self._dialog.stop_auto_refresh()
+
+    def open_dialog(self, explorer_path: str = "") -> None:
         """Open remote torrent controls for the active SSH server."""
         server_id = self._settings.config.current_server_id
         if self._dialog is not None:
             if self._server_id == server_id:
                 config = self._settings.get_server_config(server_id)
-                password = self._settings.get_server_secret(
-                    server_id, "qbittorrent_password"
-                ) or ""
+                password = (
+                    self._settings.get_server_secret(server_id, "qbittorrent_password")
+                    or ""
+                )
                 if (
                     config is None
                     or not password
@@ -74,9 +139,14 @@ class TorrentDownloadController(QObject):
                 self._webui_port = config.qbittorrent_webui_port
                 self._webui_username = config.qbittorrent_username
                 self._webui_password = password
+                self._auto_remove_completed = config.qbittorrent_auto_remove_completed
+                self._dialog.set_save_path(
+                    self._preferred_download_path(server_id, explorer_path, config)
+                )
                 self._dialog.show()
                 self._dialog.raise_()
                 self._dialog.activateWindow()
+                self._sync_refresh_timers()
                 self.refresh()
                 return
             if self._thread is not None and self._thread.isRunning():
@@ -87,6 +157,7 @@ class TorrentDownloadController(QObject):
                     "first.",
                 )
                 return
+            self._dialog.stop_auto_refresh()
             self._dialog.deleteLater()
             self._dialog = None
 
@@ -117,9 +188,9 @@ class TorrentDownloadController(QObject):
                 "Select a saved SSH server first.",
             )
             return
-        password = self._settings.get_server_secret(
-            server_id, "qbittorrent_password"
-        ) or ""
+        password = (
+            self._settings.get_server_secret(server_id, "qbittorrent_password") or ""
+        )
         if not password or not config.qbittorrent_username.strip():
             from src.views.settings_window import SettingsWindow
 
@@ -130,14 +201,23 @@ class TorrentDownloadController(QObject):
                 "server's settings.",
             )
             settings_dialog = SettingsWindow(
-                self._settings, server_mode=True, server_id=server_id
+                self._settings,
+                server_id=server_id,
+                initial_tab="Server",
+                initial_server_tab="qBittorrent",
+                destination_profile_controller=getattr(
+                    self._view, "destination_profile_controller", None
+                ),
             )
-            if settings_dialog.exec() != QDialog.DialogCode.Accepted:
+            result = settings_dialog.exec()
+            self._view._populate_destination_combo()
+            if result != QDialog.DialogCode.Accepted:
                 return
             config = self._settings.get_server_config(server_id)
-            password = self._settings.get_server_secret(
-                server_id, "qbittorrent_password"
-            ) or ""
+            password = (
+                self._settings.get_server_secret(server_id, "qbittorrent_password")
+                or ""
+            )
             if (
                 config is None
                 or not password
@@ -154,24 +234,28 @@ class TorrentDownloadController(QObject):
             )
             return
 
+        if self._server_id != server_id:
+            self._previous_progress.clear()
+            self._current_torrents.clear()
+            self._auto_remove_pending.clear()
+            self._has_snapshot = False
         self._server_id = server_id
         self._jellyfin_override = None
         self._webui_port = config.qbittorrent_webui_port
         self._webui_username = config.qbittorrent_username
         self._webui_password = password
-        self._previous_progress.clear()
-        self._has_snapshot = False
+        self._auto_remove_completed = config.qbittorrent_auto_remove_completed
 
         default_path = config.qbittorrent_download_path
-        profile_controller = getattr(
-            self._view, "destination_profile_controller", None
-        )
+        profile_controller = getattr(self._view, "destination_profile_controller", None)
         profile = (
             profile_controller.get_active_profile() if profile_controller else None
         )
         if profile and profile.server_id == server_id:
             default_path = profile.remote_path
             self._jellyfin_override = profile.refresh_jellyfin
+        if explorer_path.startswith("/"):
+            default_path = explorer_path
 
         server_name = str(server.get("name") or config.host or server_id)
         dialog = TorrentDownloadsDialog(self._view, server_name, default_path)
@@ -179,6 +263,7 @@ class TorrentDownloadController(QObject):
         dialog.refresh_requested.connect(self.refresh)
         dialog.add_magnet_requested.connect(self.add_magnet)
         dialog.add_file_requested.connect(self.add_torrent_file)
+        dialog.files_requested.connect(self.open_files)
         dialog.pause_requested.connect(
             lambda torrent_hash: self._run("pause", torrent_hash)
         )
@@ -198,38 +283,66 @@ class TorrentDownloadController(QObject):
         )
         dialog.settings_requested.connect(self.open_server_settings)
         dialog.show()
+        self._sync_refresh_timers()
         self.refresh()
+
+    def open_files(self, torrent_hash: str) -> None:
+        """Load the selected torrent's file list for editing."""
+        self._run("list_files", torrent_hash)
+
+    def _preferred_download_path(
+        self, server_id: str, explorer_path: str, config: ServerConfig
+    ) -> str:
+        if explorer_path.startswith("/"):
+            return explorer_path
+        profile_controller = getattr(self._view, "destination_profile_controller", None)
+        profile = (
+            profile_controller.get_active_profile() if profile_controller else None
+        )
+        if profile and profile.server_id == server_id:
+            return profile.remote_path
+        return config.qbittorrent_download_path
 
     def open_server_settings(self) -> None:
         """Open settings for the SSH server used by the torrent dialog."""
         dialog = self._dialog
-        if dialog is None or (
-            self._thread is not None and self._thread.isRunning()
-        ):
+        if dialog is None or (self._thread is not None and self._thread.isRunning()):
             return
 
         dialog.stop_auto_refresh()
+        self._background_monitor_timer.stop()
         from src.views.settings_window import SettingsWindow
 
         settings_dialog = SettingsWindow(
-            self._settings, server_mode=True, server_id=self._server_id
+            self._settings,
+            server_id=self._server_id,
+            initial_tab="Server",
+            initial_server_tab="qBittorrent",
+            destination_profile_controller=getattr(
+                self._view, "destination_profile_controller", None
+            ),
         )
-        if settings_dialog.exec() != QDialog.DialogCode.Accepted:
-            if dialog.isVisible():
-                dialog.start_auto_refresh()
+        result = settings_dialog.exec()
+        self._view._populate_destination_combo()
+        if result != QDialog.DialogCode.Accepted:
+            self._sync_refresh_timers()
             return
 
         config = self._settings.get_server_config(self._server_id)
-        password = self._settings.get_server_secret(
-            self._server_id, "qbittorrent_password"
-        ) or ""
+        password = (
+            self._settings.get_server_secret(self._server_id, "qbittorrent_password")
+            or ""
+        )
         if config is None:
             dialog.set_status("Could not reload this server's settings.")
+            self._sync_refresh_timers()
             return
 
         self._webui_port = config.qbittorrent_webui_port
         self._webui_username = config.qbittorrent_username
         self._webui_password = password
+        self._auto_remove_completed = config.qbittorrent_auto_remove_completed
+        self._sync_refresh_timers()
         if not self._webui_username.strip() or not password:
             dialog.set_status(
                 "Settings saved. Enter the qBittorrent Web UI username and "
@@ -248,8 +361,35 @@ class TorrentDownloadController(QObject):
     def add_torrent_file(self, torrent_path: str, save_path: str) -> None:
         self._run("add_file", torrent_path, save_path)
 
+    def _sync_refresh_timers(self) -> None:
+        dialog = self._dialog
+        if self._auto_remove_completed:
+            if dialog is not None:
+                dialog.stop_auto_refresh()
+            if (
+                self._connection_manager.is_connected()
+                and self._webui_username.strip()
+                and self._webui_password
+            ):
+                self._background_monitor_timer.start()
+            else:
+                self._background_monitor_timer.stop()
+            return
+
+        self._background_monitor_timer.stop()
+        if dialog is not None:
+            if dialog.isVisible():
+                dialog.start_auto_refresh()
+            else:
+                dialog.stop_auto_refresh()
+
+    def _refresh_for_auto_remove(self) -> None:
+        if self._auto_remove_completed and self._connection_manager.is_connected():
+            self.refresh()
+
     def shutdown(self) -> None:
         """Wait for bounded API work before the SSH transport is closed."""
+        self._background_monitor_timer.stop()
         if self._dialog is not None:
             self._dialog.stop_auto_refresh()
         if self._thread is not None and self._thread.isRunning():
@@ -258,19 +398,35 @@ class TorrentDownloadController(QObject):
                 self._thread.terminate()
                 self._thread.wait(500)
 
-    def _run(self, operation: str, value: str = "", save_path: str = "") -> None:
-        if self._dialog is None:
+    def _run(
+        self,
+        operation: str,
+        value: str = "",
+        save_path: str = "",
+        file_indexes: Optional[list[int]] = None,
+    ) -> None:
+        dialog = self._dialog
+        background_operation = self._auto_remove_completed and operation in (
+            "list",
+            "auto_remove",
+        )
+        if dialog is None and not background_operation:
             return
         if self._thread is not None and self._thread.isRunning():
             if operation == "list":
                 if self._operation != "list":
                     self._refresh_after_operation = True
-            elif self._operation == "list":
-                self._pending_operations.append((operation, value, save_path))
-                self._dialog.set_busy(
-                    True,
-                    "Finishing status refresh. Your request is queued.",
+            elif (
+                self._operation in ("list", "list_files") or operation == "auto_remove"
+            ):
+                self._pending_operations.append(
+                    (operation, value, save_path, file_indexes)
                 )
+                if dialog is not None:
+                    dialog.set_busy(
+                        True,
+                        "Finishing status refresh. Your request is queued.",
+                    )
             return
         ssh_client = self._connection_manager.ssh_client
         transport = ssh_client.get_transport() if ssh_client else None
@@ -279,22 +435,26 @@ class TorrentDownloadController(QObject):
             or transport is None
             or not transport.is_active()
         ):
-            self._dialog.stop_auto_refresh()
-            self._dialog.set_busy(False)
-            self._dialog.set_status(
-                "SSH connection was lost. Reconnect, then refresh the torrent list."
-            )
+            if dialog is not None:
+                dialog.stop_auto_refresh()
+                dialog.set_busy(False)
+                dialog.set_status(
+                    "SSH connection was lost. Reconnect, then refresh the torrent list."
+                )
             return
 
         self._operation = operation
+        self._operation_value = value
         self._operation_failed = False
         self._refresh_after_operation = operation != "list"
-        self._dialog.set_busy(
-            True,
-            self._operation_message(operation),
-            allow_add=operation == "list",
-        )
+        if dialog is not None:
+            dialog.set_busy(
+                True,
+                self._operation_message(operation),
+                allow_add=operation == "list",
+            )
         self._thread = QThread(self._view)
+        self._thread.setObjectName("FileSlingTorrentOperation")
         self._worker = TorrentOperationWorker(
             transport=transport,
             webui_port=self._webui_port,
@@ -303,31 +463,64 @@ class TorrentDownloadController(QObject):
             operation=operation,
             value=value,
             save_path=save_path,
+            file_indexes=file_indexes,
         )
+        retain_worker_until_destroyed(self._worker)
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
         self._worker.result.connect(self._on_result)
         self._worker.error.connect(self._on_error)
         self._worker.done.connect(self._thread.quit)
-        self._thread.finished.connect(self._worker.deleteLater)
+        self._worker.done.connect(self._worker.deleteLater)
         self._thread.finished.connect(self._on_thread_finished)
         self._thread.start()
 
     def _on_result(self, result: object) -> None:
         dialog = self._dialog
-        if dialog is None:
-            return
         if self._operation == "list" and isinstance(result, list):
             torrents = [item for item in result if isinstance(item, TorrentInfo)]
+            self._current_torrents = {torrent.hash: torrent for torrent in torrents}
             self._handle_torrent_snapshot(torrents)
-            dialog.set_torrents(torrents)
-            dialog.set_status(
-                f"{len(torrents)} torrent job(s). Auto-refreshes every 10 seconds."
+            if dialog is not None:
+                dialog.set_torrents(torrents)
+                dialog.set_status(
+                    f"{len(torrents)} torrent job(s). Auto-refreshes every 10 seconds."
+                )
+            self._sync_refresh_timers()
+            return
+
+        if self._operation == "list_files" and isinstance(result, list):
+            if dialog is None:
+                return
+            torrent_hash = self._operation_value
+            files = [item for item in result if isinstance(item, TorrentFile)]
+            torrent = self._current_torrents.get(torrent_hash)
+            files_dialog = TorrentFilesDialog(
+                dialog,
+                torrent.name if torrent else "Selected Torrent",
+                files,
             )
-            if dialog.isVisible():
-                dialog.start_auto_refresh()
-            else:
-                dialog.stop_auto_refresh()
+            if files_dialog.exec() == QDialog.DialogCode.Accepted:
+                selected_indexes = files_dialog.selected_file_indexes()
+                if selected_indexes:
+                    self._run(
+                        "set_file_priorities",
+                        torrent_hash,
+                        file_indexes=selected_indexes,
+                    )
+                else:
+                    dialog.set_status("Select at least one file to download.")
+            return
+
+        if self._operation == "auto_remove":
+            self._auto_remove_pending.discard(self._operation_value)
+            if dialog is not None:
+                dialog.set_status(
+                    "Completed FileSling torrent removed. Downloaded files were kept."
+                )
+            return
+
+        if dialog is None:
             return
 
         messages = {
@@ -338,6 +531,7 @@ class TorrentDownloadController(QObject):
             "remove": "Torrent job removed. Downloaded data was kept.",
             "remove_data": "Torrent job and downloaded data deleted.",
             "set_location": "qBittorrent is moving the torrent data.",
+            "set_file_priorities": "Torrent file selection updated.",
         }
         dialog.set_status(messages.get(self._operation, "qBittorrent updated."))
         if self._operation in ("add_magnet", "add_file"):
@@ -346,6 +540,8 @@ class TorrentDownloadController(QObject):
     def _on_error(self, message: str) -> None:
         self._operation_failed = True
         self._refresh_after_operation = False
+        if self._operation == "auto_remove":
+            self._auto_remove_pending.discard(self._operation_value)
         dialog = self._dialog
         if dialog is not None:
             dialog.stop_auto_refresh()
@@ -361,10 +557,10 @@ class TorrentDownloadController(QObject):
         dialog = self._dialog
 
         if self._pending_operations:
-            operation, value, save_path = self._pending_operations.pop(0)
+            operation, value, save_path, file_indexes = self._pending_operations.pop(0)
             QTimer.singleShot(
                 0,
-                lambda: self._run(operation, value, save_path),
+                lambda: self._run(operation, value, save_path, file_indexes),
             )
             return
 
@@ -372,7 +568,7 @@ class TorrentDownloadController(QObject):
             dialog.set_busy(False)
         should_refresh = self._refresh_after_operation
         self._refresh_after_operation = False
-        if not self._operation_failed and should_refresh and dialog:
+        if not self._operation_failed and should_refresh:
             QTimer.singleShot(0, self.refresh)
 
     def _handle_torrent_snapshot(self, torrents: list[TorrentInfo]) -> None:
@@ -387,6 +583,15 @@ class TorrentDownloadController(QObject):
                     )
         self._previous_progress = current_progress
         self._has_snapshot = True
+        if self._auto_remove_completed:
+            for torrent in torrents:
+                if (
+                    torrent.is_download_complete
+                    and torrent.is_filesling_managed
+                    and torrent.hash not in self._auto_remove_pending
+                ):
+                    self._auto_remove_pending.add(torrent.hash)
+                    self._run("auto_remove", torrent.hash)
 
     @staticmethod
     def _operation_message(operation: str) -> str:
@@ -399,5 +604,8 @@ class TorrentDownloadController(QObject):
             "remove": "Removing torrent job...",
             "remove_data": "Deleting torrent job and downloaded data...",
             "set_location": "Moving torrent data to the selected folder...",
+            "list_files": "Loading torrent files...",
+            "set_file_priorities": "Saving torrent file selection...",
+            "auto_remove": "Removing completed FileSling torrent...",
         }
         return messages.get(operation, "Contacting qBittorrent...")

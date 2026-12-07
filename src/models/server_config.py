@@ -60,6 +60,7 @@ class ServerConfig:
     qbittorrent_username: str = "admin"
     qbittorrent_password: str = ""
     qbittorrent_download_path: str = ""
+    qbittorrent_auto_remove_completed: bool = False
 
     # Navigation state
     bookmarks: List[str] = field(default_factory=list)
@@ -102,6 +103,9 @@ class ServerConfig:
             qbittorrent_username=data.get("qbittorrent_username", "admin"),
             qbittorrent_password=data.get("qbittorrent_password", ""),
             qbittorrent_download_path=data.get("qbittorrent_download_path", ""),
+            qbittorrent_auto_remove_completed=bool(
+                data.get("qbittorrent_auto_remove_completed", False)
+            ),
             bookmarks=list(data.get("bookmarks", [])),
             default_bookmark=data.get("default_bookmark", ""),
         )
@@ -142,6 +146,8 @@ class ServerConfig:
             d["qbittorrent_username"] = self.qbittorrent_username
         if self.qbittorrent_download_path:
             d["qbittorrent_download_path"] = self.qbittorrent_download_path
+        if self.qbittorrent_auto_remove_completed:
+            d["qbittorrent_auto_remove_completed"] = True
         if self.bookmarks:
             d["bookmarks"] = self.bookmarks
         if self.default_bookmark:

@@ -26,6 +26,7 @@ class TorrentOperationWorker(QObject):
         operation: str,
         value: str = "",
         save_path: str = "",
+        file_indexes: Optional[list[int]] = None,
     ) -> None:
         super().__init__()
         self._transport = transport
@@ -35,6 +36,7 @@ class TorrentOperationWorker(QObject):
         self._operation = operation
         self._value = value
         self._save_path = save_path
+        self._file_indexes = file_indexes or []
 
     def run(self) -> None:
         try:
@@ -47,6 +49,10 @@ class TorrentOperationWorker(QObject):
             result: Optional[object] = None
             if self._operation == "list":
                 result = service.list_torrents()
+            elif self._operation == "list_files":
+                result = service.list_torrent_files(self._value)
+            elif self._operation == "set_file_priorities":
+                service.set_file_priorities(self._value, self._file_indexes)
             elif self._operation == "add_magnet":
                 service.add_magnet(self._value, self._save_path)
             elif self._operation == "add_file":
@@ -56,6 +62,8 @@ class TorrentOperationWorker(QObject):
             elif self._operation == "resume":
                 service.resume(self._value)
             elif self._operation == "remove":
+                service.remove(self._value)
+            elif self._operation == "auto_remove":
                 service.remove(self._value)
             elif self._operation == "remove_data":
                 service.remove_with_data(self._value)

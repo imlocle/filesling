@@ -9,6 +9,7 @@ from paramiko import Transport
 
 from src.clients.qbittorrent_client import QBittorrentClient
 from src.models.torrent import TorrentInfo
+from src.models.torrent_file import TorrentFile
 
 MAX_TORRENT_FILE_BYTES = 32 * 1024 * 1024
 
@@ -32,6 +33,31 @@ class TorrentDownloadService:
 
     def list_torrents(self) -> list[TorrentInfo]:
         return self._client.list_torrents()
+
+    def list_torrent_files(self, torrent_hash: str) -> list[TorrentFile]:
+        files = self._client.list_torrent_files(torrent_hash)
+        if not files:
+            raise RuntimeError(
+                "qBittorrent has not received this torrent's file list yet. "
+                "Wait for its metadata, then try again."
+            )
+        return files
+
+    def set_file_priorities(
+        self, torrent_hash: str, selected_indexes: list[int]
+    ) -> None:
+        files = self.list_torrent_files(torrent_hash)
+        available_indexes = {torrent_file.index for torrent_file in files}
+        selected = set(selected_indexes)
+        if not selected:
+            raise ValueError("Select at least one file to download")
+        if not selected.issubset(available_indexes):
+            raise ValueError("The torrent file list changed. Refresh and try again.")
+
+        skipped = available_indexes - selected
+        self._client.set_file_priority(torrent_hash, list(selected), priority=1)
+        if skipped:
+            self._client.set_file_priority(torrent_hash, list(skipped), priority=0)
 
     def add_magnet(self, magnet_link: str, save_path: str) -> None:
         magnet = magnet_link.strip()
@@ -84,9 +110,6 @@ class TorrentDownloadService:
         path = save_path.strip()
         if not path:
             return ""
-        if (
-            not path.startswith("/")
-            or any(character in path for character in "\r\n\0")
-        ):
+        if not path.startswith("/") or any(character in path for character in "\r\n\0"):
             raise ValueError("Enter an absolute folder path on the Raspberry Pi")
         return path
