@@ -255,8 +255,17 @@ class ServerSelectionDialog(QDialog):
         """Open settings to add a new server."""
         from src.views.settings_window import SettingsWindow
 
-        settings_dialog = SettingsWindow(self.settings, server_mode=True)
-        if settings_dialog.exec() == QDialog.DialogCode.Accepted:
+        settings_dialog = SettingsWindow(
+            self.settings,
+            initial_tab="Server",
+            create_new_server=True,
+            destination_profile_controller=getattr(
+                self.parentWidget(), "destination_profile_controller", None
+            ),
+        )
+        result = settings_dialog.exec()
+        self._refresh_destination_selector()
+        if result == QDialog.DialogCode.Accepted:
             self._load_servers()
 
     def _edit_server(self) -> None:
@@ -272,10 +281,24 @@ class ServerSelectionDialog(QDialog):
             from src.views.settings_window import SettingsWindow
 
             settings_dialog = SettingsWindow(
-                self.settings, server_mode=True, server_id=server_id
+                self.settings,
+                server_id=server_id,
+                initial_tab="Server",
+                destination_profile_controller=getattr(
+                    self.parentWidget(), "destination_profile_controller", None
+                ),
             )
-            if settings_dialog.exec() == QDialog.DialogCode.Accepted:
+            result = settings_dialog.exec()
+            self._refresh_destination_selector()
+            if result == QDialog.DialogCode.Accepted:
                 self._load_servers()
+
+    def _refresh_destination_selector(self) -> None:
+        """Refresh the main window's profile picker after editing settings."""
+        parent = self.parentWidget()
+        refresh = getattr(parent, "_populate_destination_combo", None)
+        if callable(refresh):
+            refresh()
 
     def _delete_server(self) -> None:
         """Delete the selected server."""

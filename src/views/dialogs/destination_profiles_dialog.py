@@ -23,8 +23,8 @@ from src.controllers.destination_profile_controller import (
 )
 
 
-class DestinationProfilesDialog(QDialog):
-    """Manage named connection, folder, and duplicate handling presets."""
+class DestinationProfilesWidget(QWidget):
+    """Reusable editor for named connection and folder presets."""
 
     def __init__(
         self, settings: Settings, controller: DestinationProfileController
@@ -33,10 +33,9 @@ class DestinationProfilesDialog(QDialog):
         self._settings = settings
         self._controller = controller
         self._editing_profile_id = ""
-        self.setWindowTitle("Destination Profiles")
-        self.setMinimumSize(680, 440)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
         content = QHBoxLayout()
 
         left = QVBoxLayout()
@@ -93,13 +92,6 @@ class DestinationProfilesDialog(QDialog):
         content.addWidget(right_widget, 2)
         layout.addLayout(content, stretch=1)
 
-        self.close_button = QPushButton("Close")
-        self.close_button.clicked.connect(self.accept)
-        close_row = QHBoxLayout()
-        close_row.addStretch()
-        close_row.addWidget(self.close_button)
-        layout.addLayout(close_row)
-
         self._populate_servers()
         self._refresh_profile_list()
         self._start_new_profile()
@@ -131,9 +123,7 @@ class DestinationProfilesDialog(QDialog):
         if row < 0:
             return
         item = self.profile_list.item(row)
-        profile = self._controller.get_profile(
-            str(item.data(Qt.ItemDataRole.UserRole))
-        )
+        profile = self._controller.get_profile(str(item.data(Qt.ItemDataRole.UserRole)))
         if profile is None:
             return
         self._editing_profile_id = profile.profile_id
@@ -150,9 +140,7 @@ class DestinationProfilesDialog(QDialog):
         self.profile_list.setCurrentRow(-1)
         self.name_input.clear()
         self.path_input.clear()
-        self._set_combo_data(
-            self.server_combo, self._settings.config.current_server_id
-        )
+        self._set_combo_data(self.server_combo, self._settings.config.current_server_id)
         self._set_default_path()
         self._set_combo_data(self.duplicate_combo, "ask")
         self._set_combo_data(self.jellyfin_combo, None)
@@ -216,3 +204,25 @@ class DestinationProfilesDialog(QDialog):
         index = combo.findData(value)
         if index >= 0:
             combo.setCurrentIndex(index)
+
+
+class DestinationProfilesDialog(QDialog):
+    """Standalone dialog wrapper for the shared destination editor."""
+
+    def __init__(
+        self, settings: Settings, controller: DestinationProfileController
+    ) -> None:
+        super().__init__()
+        self.setWindowTitle("Destination Profiles")
+        self.setMinimumSize(680, 440)
+
+        layout = QVBoxLayout(self)
+        self.profile_editor = DestinationProfilesWidget(settings, controller)
+        layout.addWidget(self.profile_editor, stretch=1)
+
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(self.accept)
+        close_row = QHBoxLayout()
+        close_row.addStretch()
+        close_row.addWidget(close_button)
+        layout.addLayout(close_row)

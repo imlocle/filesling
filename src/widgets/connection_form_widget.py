@@ -1,9 +1,8 @@
 """
 Connection form widget: reusable SSH/ADB connection configuration form.
 
-Used by both the "Add Server" dialog and the main Settings window.
-Test Connection button has been moved to the SettingsWindow footer;
-the status label (result) remains in this widget.
+Used by the main Settings window. The test button and its status label are
+placed together in the SettingsWindow footer.
 """
 
 import os
@@ -47,7 +46,7 @@ class ConnectionFormWidget(QWidget):
     - SSH fields (host, username, port, key)
     - ADB device picker
     - Base directory input
-    - Test connection button + status label
+    - Test connection status label, displayed in the SettingsWindow footer
     """
 
     connection_tested = Signal(bool)  # True if test succeeded
@@ -259,10 +258,9 @@ class ConnectionFormWidget(QWidget):
         self.ssh_group.setVisible(current_type == CONN_TYPE_SSH)
         self.ios_group.setVisible(current_type == CONN_TYPE_IOS)
 
-        # Status label (test result shown here, button moved to footer)
+        # SettingsWindow places this label beside its test button.
         self.status_label = QLabel("")
         self.status_label.setStyleSheet("font-size: 11px; padding: 2px;")
-        layout.addWidget(self.status_label)
 
     # ------------------------------------------------------------------
     # Public API

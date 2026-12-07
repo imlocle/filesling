@@ -80,6 +80,9 @@ class MainWindow(QMainWindow):
 
         # === 1. Load Settings ===
         self.settings = Settings()
+        self.destination_profile_controller = DestinationProfileController(
+            DestinationProfileService(self.settings)
+        )
 
         # Check if we need to show server selection / perform initial server setup
         self._should_show_server_selection()
@@ -91,9 +94,6 @@ class MainWindow(QMainWindow):
         # Create controller
         self.connection_manager_service = ConnectionManagerService(self.settings)
         self.controller = MainWindowController(self, self.connection_manager_service)
-        self.destination_profile_controller = DestinationProfileController(
-            DestinationProfileService(self.settings)
-        )
 
         # Menu bar status item (system tray icon)
         self.menu_bar_service = MenuBarService(self)
@@ -191,7 +191,11 @@ class MainWindow(QMainWindow):
             QMessageBox.StandardButton.Ok,
         )
 
-        settings_window = SettingsWindow(self.settings, server_mode=True)
+        settings_window = SettingsWindow(
+            self.settings,
+            initial_tab="Server",
+            destination_profile_controller=self.destination_profile_controller,
+        )
         if settings_window.exec() != QDialog.DialogCode.Accepted:
             QMessageBox.critical(
                 self,
@@ -247,7 +251,11 @@ class MainWindow(QMainWindow):
                 QMessageBox.StandardButton.Ok,
             )
 
-            settings_window = SettingsWindow(self.settings)
+            settings_window = SettingsWindow(
+                self.settings,
+                initial_tab="Server",
+                destination_profile_controller=self.destination_profile_controller,
+            )
             if (
                 settings_window.exec() != QDialog.DialogCode.Accepted
                 or not self.settings.is_valid()
@@ -553,6 +561,10 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Signal Wiring
     # ------------------------------------------------------------------
+    def _open_torrent_downloads(self) -> None:
+        """Open torrent controls with the remote explorer's current folder."""
+        self.controller.torrent_downloads.open_dialog(self.remote_explorer.current_path)
+
     def _setup_connections(self) -> None:
         """Wire UI signals to controller actions."""
         self.controller.connection_ctrl.bind_remote_explorer(self.remote_explorer)
@@ -562,7 +574,9 @@ class MainWindow(QMainWindow):
             self._on_destination_combo_changed
         )
         self.refresh_btn.clicked.connect(self.controller.refresh_explorers)
-        self.torrent_btn.clicked.connect(self.controller.torrent_downloads.open_dialog)
+        self.torrent_btn.clicked.connect(
+            lambda _checked=False: self._open_torrent_downloads()
+        )
         self.settings_btn.clicked.connect(self.controller.open_settings)
         self.delete_btn.clicked.connect(self.controller.delete_selected_item)
 
@@ -658,7 +672,9 @@ class MainWindow(QMainWindow):
         file_menu.addAction(change_server_action)
 
         torrent_action = QAction("Remote Torrent Downloads...", self)
-        torrent_action.triggered.connect(self.controller.torrent_downloads.open_dialog)
+        torrent_action.triggered.connect(
+            lambda _checked=False: self._open_torrent_downloads()
+        )
         file_menu.addAction(torrent_action)
 
         file_menu.addSeparator()
@@ -1228,10 +1244,8 @@ class MainWindow(QMainWindow):
                             pass
 
         if duplicates:
-            duplicate_policy = (
-                self.destination_profile_controller.get_duplicate_policy(
-                    self.settings.config.current_server_id
-                )
+            duplicate_policy = self.destination_profile_controller.get_duplicate_policy(
+                self.settings.config.current_server_id
             )
             action = (
                 duplicate_policy

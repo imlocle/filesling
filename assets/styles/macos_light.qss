@@ -113,6 +113,48 @@ QLabel#section_header {
     padding: 8px 0 4px 0;
 }
 
+QFrame#settings_sidebar {
+    background-color: #f0f0f2;
+    border-right: 1px solid #d2d2d7;
+}
+
+QLabel#settings_nav_title {
+    color: #1d1d1f;
+    font-size: 15px;
+    font-weight: 600;
+    padding: 4px 10px 10px 10px;
+}
+
+QListWidget#settings_navigation_list {
+    background-color: transparent;
+    border: none;
+    border-radius: 0;
+    outline: none;
+}
+
+QListWidget#settings_navigation_list::item {
+    color: #424245;
+    padding: 9px 10px;
+    margin: 1px 0;
+    border-radius: 7px;
+}
+
+QListWidget#settings_navigation_list::item:selected {
+    color: #005ecb;
+    background-color: #e1edff;
+    border-left: 3px solid #007aff;
+}
+
+QListWidget#settings_navigation_list::item:hover:!selected {
+    color: #1d1d1f;
+    background-color: #e8e8ed;
+}
+
+QFrame#settings_footer {
+    background-color: #f5f5f7;
+    border-top: 1px solid #d2d2d7;
+}
+
 QLabel#connection_connected {
     color: #248a3d;
     font-weight: 600;
