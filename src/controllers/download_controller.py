@@ -28,6 +28,7 @@ from src.utils.constants import (
     MAX_PARALLEL_DOWNLOADS,
 )
 from src.utils.logging_signal import logger
+from src.utils.qt_worker_lifecycle import retain_worker_until_destroyed
 
 if TYPE_CHECKING:
     from src.controllers.transfer_controller import ManualTransferController
@@ -238,12 +239,14 @@ class DownloadController(QObject):
 
         # Create thread and worker
         slot.thread = QThread(self.view)
+        slot.thread.setObjectName("FileSlingDownload")
         slot.worker = DownloadWorker(
             sftp=download_sftp,
             remote_paths=remote_paths,
             local_destination=local_dir,
             total_bytes=total_bytes,
         )
+        retain_worker_until_destroyed(slot.worker)
         slot.worker.moveToThread(slot.thread)
 
         # Connect signals: use lambdas with explicit QueuedConnection

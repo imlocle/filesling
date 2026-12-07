@@ -7,11 +7,13 @@ from PySide6.QtCore import QThread, QTimer
 from PySide6.QtWidgets import QApplication, QDialog
 
 from src.config.settings import Settings
-from src.controllers.transfer_controller import ManualTransferController
 from src.controllers.torrent_download_controller import TorrentDownloadController
+from src.controllers.transfer_controller import ManualTransferController
 from src.services.activity_history_service import ActivityHistoryService
 from src.services.connection_manager_service import ConnectionManagerService
 from src.services.sleep_inhibitor_service import SleepInhibitorService
+from src.utils.logging_signal import logger
+from src.utils.qt_worker_lifecycle import retain_worker_until_destroyed
 from src.utils.theme import apply_theme
 from src.views.settings_window import SettingsWindow
 from src.widgets.transfer_queue_widget import TransferStatus
@@ -66,6 +68,10 @@ class MainWindowController:
             settings=self.settings,
             connection_manager=self.connection_manager,
             parent=view,
+        )
+        self.connection_ctrl.connected.connect(self.torrent_downloads.on_connected)
+        self.connection_ctrl.disconnected.connect(
+            self.torrent_downloads.on_disconnected
         )
 
         self.download_ctrl = DownloadController(
@@ -269,9 +275,7 @@ class MainWindowController:
         return None
 
     @staticmethod
-    def _jellyfin_refresh_enabled(
-        server: dict, override: Optional[bool]
-    ) -> bool:
+    def _jellyfin_refresh_enabled(server: dict, override: Optional[bool]) -> bool:
         """Resolve a profile override or fall back to the connection setting."""
         if override is not None:
             return override
@@ -286,8 +290,7 @@ class MainWindowController:
             return
 
         server_id = (
-            self._pending_jellyfin_server_id
-            or self.settings.config.current_server_id
+            self._pending_jellyfin_server_id or self.settings.config.current_server_id
         )
         server = self.settings.get_server(server_id) or {}
         override = self._pending_jellyfin_override
@@ -308,13 +311,15 @@ class MainWindowController:
         from src.workers.jellyfin_refresh_worker import JellyfinRefreshWorker
 
         self._jellyfin_thread = QThread(self.view)
+        self._jellyfin_thread.setObjectName("FileSlingJellyfinRefresh")
         self._jellyfin_worker = JellyfinRefreshWorker(server_url, api_key)
+        retain_worker_until_destroyed(self._jellyfin_worker)
         self._jellyfin_worker.moveToThread(self._jellyfin_thread)
         self._jellyfin_thread.started.connect(self._jellyfin_worker.run)
         self._jellyfin_worker.error.connect(self._on_jellyfin_refresh_error)
         self._jellyfin_worker.requested.connect(self._on_jellyfin_refresh_requested)
         self._jellyfin_worker.done.connect(self._jellyfin_thread.quit)
-        self._jellyfin_thread.finished.connect(self._jellyfin_worker.deleteLater)
+        self._jellyfin_worker.done.connect(self._jellyfin_worker.deleteLater)
         self._jellyfin_thread.finished.connect(self._on_jellyfin_refresh_finished)
         self._jellyfin_thread.start()
 
@@ -519,14 +524,22 @@ class MainWindowController:
     #  SETTINGS
     # --------------------------------------------------------------
     def open_settings(self) -> None:
-        settings_window = SettingsWindow(self.settings)
-        if settings_window.exec() == QDialog.DialogCode.Accepted:
+        settings_window = SettingsWindow(
+            self.settings,
+            initial_tab="Server",
+            destination_profile_controller=self.view.destination_profile_controller,
+        )
+        result = settings_window.exec()
+        self.view._populate_destination_combo()
+        if result == QDialog.DialogCode.Accepted:
             # Config is reloaded in-place by SettingsWindow: all references
             # already point to the updated singleton. Just apply theme and refresh.
             app = QApplication.instance()
             if app:
                 apply_theme(app, self.settings.config.theme_mode)  # type: ignore
             self.refresh_explorers()
+            if self.connection_manager.is_connected():
+                self.torrent_downloads.on_connected()
 
     # --------------------------------------------------------------
     #  SHUTDOWN

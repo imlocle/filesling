@@ -19,8 +19,9 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 from src.config.settings import Settings
 from src.services.activity_history_service import ActivityHistoryService
 from src.utils.logging_signal import logger
-from src.workers.convert_worker import ConvertWorker
+from src.utils.qt_worker_lifecycle import retain_worker_until_destroyed
 from src.widgets.transfer_queue_widget import TransferStatus
+from src.workers.convert_worker import ConvertWorker
 
 if TYPE_CHECKING:
     from src.views.dialogs.convert_settings_dialog import ConvertSettings
@@ -155,6 +156,7 @@ class VideoConvertManager(QObject):
         self._current_index = queue_index
 
         self._thread = QThread(self._parent)
+        self._thread.setObjectName("FileSlingVideoConvert")
         self._worker = ConvertWorker(
             host=self._settings.host,
             username=self._settings.username,
@@ -175,6 +177,7 @@ class VideoConvertManager(QObject):
             audio_args=settings.ffmpeg_audio_args,
             container=settings.container,
         )
+        retain_worker_until_destroyed(self._worker)
         self._worker.moveToThread(self._thread)
 
         # No explicit QueuedConnection needed: Qt auto-detects because:

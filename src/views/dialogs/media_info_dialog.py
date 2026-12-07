@@ -35,8 +35,9 @@ from src.utils.constants import (
     METADATA_NFO_TO_KEY,
     METADATA_PEOPLE_ROLES,
 )
-from src.utils.media_path import infer_tv_metadata_from_path
 from src.utils.logging_signal import logger
+from src.utils.media_path import infer_tv_metadata_from_path
+from src.utils.qt_worker_lifecycle import retain_worker_until_destroyed
 
 
 class MediaInfoDialog(QDialog):
@@ -409,7 +410,7 @@ class MediaInfoDialog(QDialog):
         if not omdb_key.strip() and not tmdb_key.strip():
             self._set_imdb_status(
                 "No metadata API key set. Add an OMDb or TMDB key in "
-                "Settings → Files → Metadata Lookup.",
+                "Settings → General → Metadata Lookup.",
                 error=True,
             )
             return
@@ -421,7 +422,9 @@ class MediaInfoDialog(QDialog):
         self._set_imdb_status("Fetching from IMDb…", error=False)
 
         self._imdb_thread = QThread(self)
+        self._imdb_thread.setObjectName("FileSlingIMDbLookup")
         self._imdb_worker = IMDbWorker(imdb_id, omdb_key, tmdb_key)
+        retain_worker_until_destroyed(self._imdb_worker)
         self._imdb_worker.moveToThread(self._imdb_thread)
 
         self._imdb_thread.started.connect(self._imdb_worker.run)
@@ -429,6 +432,8 @@ class MediaInfoDialog(QDialog):
         self._imdb_worker.error.connect(self._on_imdb_error)
         self._imdb_worker.finished.connect(self._imdb_thread.quit)
         self._imdb_worker.error.connect(self._imdb_thread.quit)
+        self._imdb_worker.finished.connect(self._imdb_worker.deleteLater)
+        self._imdb_worker.error.connect(self._imdb_worker.deleteLater)
         self._imdb_thread.finished.connect(self._cleanup_imdb_thread)
 
         self._imdb_thread.start()
@@ -480,9 +485,7 @@ class MediaInfoDialog(QDialog):
 
     def _cleanup_imdb_thread(self) -> None:
         """Tear down the fetch thread and re-enable the controls."""
-        if self._imdb_worker is not None:
-            self._imdb_worker.deleteLater()
-            self._imdb_worker = None
+        self._imdb_worker = None
         if self._imdb_thread is not None:
             self._imdb_thread.deleteLater()
             self._imdb_thread = None

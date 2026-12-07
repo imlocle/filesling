@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Optional, Protocol
 
 from paramiko import SFTPClient
 from PySide6.QtCore import QThread, QTimer
-from PySide6.QtWidgets import QDialog, QMessageBox, QWidget
+from PySide6.QtWidgets import QDialog, QWidget
 
 from src.config.settings import Settings
 from src.models.media import AudioTrack, QuickFixOptions, SubtitleTrack
@@ -15,9 +15,10 @@ from src.services.activity_history_service import ActivityHistoryService
 from src.services.remote_media_service import RemoteMediaService
 from src.utils.icons import get_file_icon
 from src.utils.logging_signal import logger
-from src.workers.quick_fix_worker import QuickFixWorker
+from src.utils.qt_worker_lifecycle import retain_worker_until_destroyed
 from src.widgets.transfer_queue_widget import TransferStatus
 from src.widgets.tree_widgets import SortableTreeWidgetItem
+from src.workers.quick_fix_worker import QuickFixWorker
 
 if TYPE_CHECKING:
     from src.widgets.video_convert_manager import VideoConvertManager
@@ -59,9 +60,7 @@ class MediaToolsController:
         self._history = history
         self._convert_manager: Optional[VideoConvertManager] = None
         self._quick_fix_threads: list[tuple[QThread, QuickFixWorker]] = []
-        self._quick_fix_queue: list[
-            tuple[str, QuickFixOptions, str, int]
-        ] = []
+        self._quick_fix_queue: list[tuple[str, QuickFixOptions, str, int]] = []
         self._quick_fix_active = False
         self._quick_fix_needs_refresh = False
 
@@ -184,9 +183,7 @@ class MediaToolsController:
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
 
-        self._queue_quick_fix_jobs(
-            [remote_path], dialog.options, len(subtitle_tracks)
-        )
+        self._queue_quick_fix_jobs([remote_path], dialog.options, len(subtitle_tracks))
 
     def quick_fix_videos(self, remote_paths: list[str]) -> None:
         """Apply container or timestamp fixes to several selected videos."""
@@ -225,9 +222,7 @@ class MediaToolsController:
         if not sftp:
             return
         basenames = [os.path.basename(path) for path in remote_paths]
-        duplicate_names = {
-            name for name in basenames if basenames.count(name) > 1
-        }
+        duplicate_names = {name for name in basenames if basenames.count(name) > 1}
         for path, filename in zip(remote_paths, basenames):
             display_name = f"🔧 {filename}"
             if filename in duplicate_names:
@@ -299,7 +294,9 @@ class MediaToolsController:
             transfer_queue.set_in_progress(queue_index)
 
         thread = QThread(self._view)
+        thread.setObjectName("FileSlingQuickFix")
         worker = QuickFixWorker(transport, command)
+        retain_worker_until_destroyed(worker)
         worker.moveToThread(thread)
         self._quick_fix_threads.append((thread, worker))
 

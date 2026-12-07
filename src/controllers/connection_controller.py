@@ -30,6 +30,7 @@ from src.utils.constants import (
     TIMEOUT_FFMPEG_INSTALL,
 )
 from src.utils.logging_signal import logger
+from src.utils.qt_worker_lifecycle import retain_worker_until_destroyed
 
 if TYPE_CHECKING:
     from src.views.main_window import MainWindow
@@ -229,7 +230,9 @@ class ConnectionController(QObject):
             return False
 
         self._connect_thread = QThread(self.view)
+        self._connect_thread.setObjectName("FileSlingConnection")
         self._connect_worker = ConnectionWorker(self.connection_manager)
+        retain_worker_until_destroyed(self._connect_worker)
         self._connect_worker.moveToThread(self._connect_thread)
 
         self._connect_thread.started.connect(self._connect_worker.run)
@@ -237,6 +240,8 @@ class ConnectionController(QObject):
         self._connect_worker.failed.connect(on_failed)
         self._connect_worker.connected.connect(self._connect_thread.quit)
         self._connect_worker.failed.connect(self._connect_thread.quit)
+        self._connect_worker.connected.connect(self._connect_worker.deleteLater)
+        self._connect_worker.failed.connect(self._connect_worker.deleteLater)
         self._connect_thread.finished.connect(self._cleanup_connect_thread)
 
         self._connect_thread.start()
@@ -318,9 +323,7 @@ class ConnectionController(QObject):
         self.view.handle_connection_failure()
 
     def _cleanup_connect_thread(self) -> None:
-        if self._connect_worker:
-            self._connect_worker.deleteLater()
-            self._connect_worker = None
+        self._connect_worker = None
         if self._connect_thread:
             self._connect_thread.deleteLater()
             self._connect_thread = None
@@ -554,9 +557,7 @@ class ConnectionController(QObject):
         # A live SSH socket alone does not prove the file service recovered.
         try:
             if self.connection_manager.sftp_client:
-                self.view.remote_explorer.set_sftp(
-                    self.connection_manager.sftp_client
-                )
+                self.view.remote_explorer.set_sftp(self.connection_manager.sftp_client)
                 if self.connection_manager.sftp_metadata:
                     self.view.remote_explorer.set_sftp_metadata(
                         self.connection_manager.sftp_metadata

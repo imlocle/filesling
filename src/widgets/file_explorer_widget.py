@@ -48,10 +48,12 @@ from src.services.activity_history_service import ActivityHistoryService
 from src.services.nfo_metadata_cache_service import NfoMetadataCacheService
 from src.utils.file_size import format_bytes, get_directory_size
 from src.utils.logging_signal import logger
-from src.workers.directory_loader import DirectoryLoader
-from src.workers.nfo_cache_worker import NfoCacheWorker
+from src.utils.qt_worker_lifecycle import retain_worker_until_destroyed
 from src.widgets.loading_spinner import LoadingSpinner
 from src.widgets.tree_widgets import DragDropTreeWidget, SortableTreeWidgetItem
+from src.workers.directory_loader import DirectoryLoader
+from src.workers.nfo_cache_worker import NfoCacheWorker
+from src.workers.search_worker import SearchWorker
 
 
 def _get_file_icon(is_dir: bool, filename: str = "") -> QIcon:
@@ -114,8 +116,8 @@ class FileExplorerWidget(QWidget):
         self.is_remote: bool = is_remote
         self.sftp: Optional[SFTPClient] = sftp
         self.title: str = title
-        self.history: ActivityHistoryService = history_service or ActivityHistoryService(
-            settings=settings
+        self.history: ActivityHistoryService = (
+            history_service or ActivityHistoryService(settings=settings)
         )
         self._media_tools_controller: MediaToolsController = MediaToolsController(
             self, self.settings, self.history
@@ -130,7 +132,8 @@ class FileExplorerWidget(QWidget):
 
         # Background loading state
         self._loader_thread: Optional[QThread] = None
-        self._loader_worker: Optional[DirectoryLoader] = None
+        self._loader_worker: Optional[DirectoryLoader | SearchWorker] = None
+        self._pending_loader_task: Optional[tuple[str, str, str]] = None
         self._sftp_background: Optional[SFTPClient] = None
         self._detail_sftp: Optional[SFTPClient] = None
 
@@ -648,34 +651,6 @@ class FileExplorerWidget(QWidget):
         if not self.sftp:
             return
 
-        # Cancel any existing load: wait for it to finish to avoid
-        # overlapping SFTP calls on the same channel (causes freezes)
-        if self._loader_thread is not None:
-            if self._loader_thread.isRunning():
-                try:
-                    self._loader_worker.finished.disconnect()  # type: ignore
-                    self._loader_worker.error.disconnect()  # type: ignore
-                    self._loader_worker.nfo_files_found.disconnect()  # type: ignore
-                    if hasattr(self._loader_worker, "batch_ready"):
-                        self._loader_worker.batch_ready.disconnect()  # type: ignore
-                except (RuntimeError, TypeError):
-                    pass
-                self._loader_thread.quit()
-                # Wait briefly: if SFTP call is in-flight, let it finish
-                self._loader_thread.wait(500)
-                if self._loader_thread.isRunning():
-                    # Still running: detach and let it die on its own
-                    self._loader_thread.finished.connect(
-                        self._loader_thread.deleteLater
-                    )
-                else:
-                    self._loader_thread.deleteLater()
-            else:
-                self._loader_thread.deleteLater()
-            self._loader_thread = None
-        if self._loader_worker is not None:
-            self._loader_worker = None
-
         # Show spinner and clear tree for fresh load
         self.tree_widget.clear()
         # Disable sorting during async load to prevent items jumping around
@@ -685,28 +660,87 @@ class FileExplorerWidget(QWidget):
         self._spinner.start()
         self.back_btn.setEnabled(False)
 
-        # Create worker and thread
-        self._loader_thread = QThread(self)  # Parent to prevent GC
-        self._loader_worker = DirectoryLoader(
-            path=self.current_path,
-            is_remote=self.is_remote,
-            sftp=self._sftp_background
-            or self.sftp,  # Use dedicated channel if available
-            settings=self.settings,
-            generation=self._nfo_generation,
-        )
-        self._loader_worker.moveToThread(self._loader_thread)
+        self._queue_loader_task("load", self.current_path, "")
 
-        # Connect signals
-        self._loader_thread.started.connect(self._loader_worker.run)
-        self._loader_worker.batch_ready.connect(self._on_batch_ready)
-        self._loader_worker.nfo_files_found.connect(self._on_nfo_files_found)
-        self._loader_worker.finished.connect(self._on_load_finished)
-        self._loader_worker.error.connect(self._on_load_error)
-        self._loader_worker.finished.connect(self._loader_thread.quit)
-        self._loader_worker.error.connect(self._loader_thread.quit)
+    def _queue_loader_task(self, task_type: str, path: str, query: str) -> None:
+        """Run one explorer task at a time and defer newer work until it exits."""
+        thread = self._loader_thread
+        worker = self._loader_worker
+        if thread is not None:
+            self._pending_loader_task = (task_type, path, query)
+            if thread.isRunning():
+                if worker is not None:
+                    self._disconnect_loader_worker(worker)
+                thread.quit()
+            return
 
-        self._loader_thread.start()
+        self._launch_loader_task(task_type, path, query)
+
+    @staticmethod
+    def _disconnect_loader_worker(worker: DirectoryLoader | SearchWorker) -> None:
+        """Detach UI callbacks before allowing an obsolete worker to finish."""
+        for signal_name in ("finished", "error", "nfo_files_found", "batch_ready"):
+            signal = getattr(worker, signal_name, None)
+            if signal is None:
+                continue
+            try:
+                signal.disconnect()
+            except (RuntimeError, TypeError):
+                pass
+
+    def _launch_loader_task(self, task_type: str, path: str, query: str) -> None:
+        """Create a worker with cleanup tied to its owning thread's shutdown."""
+        thread = QThread(self)
+        thread.setObjectName(f"FileSlingExplorer-{task_type}")
+        self._loader_thread = thread
+
+        if task_type == "search":
+            worker = SearchWorker(self.sftp, path, query)  # type: ignore[arg-type]
+            self._search_query = query
+            worker.finished.connect(self._on_search_finished)
+            worker.error.connect(self._on_search_error)
+        else:
+            worker = DirectoryLoader(
+                path=path,
+                is_remote=self.is_remote,
+                sftp=self._sftp_background or self.sftp,
+                settings=self.settings,
+                generation=self._nfo_generation,
+            )
+            worker.batch_ready.connect(self._on_batch_ready)
+            worker.nfo_files_found.connect(self._on_nfo_files_found)
+            worker.finished.connect(self._on_load_finished)
+            worker.error.connect(self._on_load_error)
+
+        self._loader_worker = worker
+        retain_worker_until_destroyed(worker)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(thread.quit)
+        worker.error.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        worker.error.connect(worker.deleteLater)
+        thread.finished.connect(self._finish_loader_thread)
+        thread.start()
+
+    def _finish_loader_thread(self) -> None:
+        """Release finished loader objects, then start the newest queued task."""
+        thread = self.sender()
+        if (
+            not isinstance(thread, QThread)
+            or thread is not self._loader_thread
+            or thread.isRunning()
+        ):
+            return
+
+        self._loader_thread = None
+        self._loader_worker = None
+        thread.deleteLater()
+
+        pending_task = self._pending_loader_task
+        self._pending_loader_task = None
+        if pending_task is not None:
+            self._launch_loader_task(*pending_task)
 
     def _on_batch_ready(self, batch: list) -> None:
         """Handle a batch of items arriving progressively."""
@@ -821,14 +855,16 @@ class FileExplorerWidget(QWidget):
             return
 
         self._nfo_thread = QThread(self)
+        self._nfo_thread.setObjectName("FileSlingNfoCache")
         self._nfo_worker = NfoCacheWorker(
             self._detail_sftp, directory, names, generation
         )
+        retain_worker_until_destroyed(self._nfo_worker)
         self._nfo_worker.moveToThread(self._nfo_thread)
         self._nfo_thread.started.connect(self._nfo_worker.run)
         self._nfo_worker.loaded.connect(self._on_nfo_cache_loaded)
         self._nfo_worker.loaded.connect(self._nfo_thread.quit)
-        self._nfo_thread.finished.connect(self._nfo_worker.deleteLater)
+        self._nfo_worker.loaded.connect(self._nfo_worker.deleteLater)
         self._nfo_thread.finished.connect(self._on_nfo_cache_thread_finished)
         self._nfo_thread.start()
 
@@ -1028,8 +1064,6 @@ class FileExplorerWidget(QWidget):
         # (avoids wasting network calls when scrolling through files)
         if self._detail_visible:
             if not hasattr(self, "_detail_timer"):
-                from PySide6.QtCore import QTimer
-
                 self._detail_timer = QTimer(self)
                 self._detail_timer.setSingleShot(True)
                 self._detail_timer.timeout.connect(self._update_detail_panel)
@@ -1127,34 +1161,7 @@ class FileExplorerWidget(QWidget):
         self.tree_widget.clear()
         self._spinner.resize(self.tree_widget.size())
         self._spinner.start()
-
-        # Wait for any existing loader
-        if self._loader_thread is not None:
-            if self._loader_thread.isRunning():
-                self._loader_thread.quit()
-                self._loader_thread.wait(3000)
-            self._loader_thread.deleteLater()
-            self._loader_thread = None
-        if self._loader_worker is not None:
-            self._loader_worker.deleteLater()
-            self._loader_worker = None
-
-        # Run search in background
-        self._loader_thread = QThread(self)
-        self._search_query = query
-
-        from src.workers.search_worker import SearchWorker
-
-        self._loader_worker = SearchWorker(self.sftp, self.current_path, query)  # type: ignore
-        self._loader_worker.moveToThread(self._loader_thread)  # type: ignore
-
-        self._loader_thread.started.connect(self._loader_worker.run)  # type: ignore
-        self._loader_worker.finished.connect(self._on_search_finished)  # type: ignore
-        self._loader_worker.error.connect(self._on_search_error)  # type: ignore
-        self._loader_worker.finished.connect(self._loader_thread.quit)  # type: ignore
-        self._loader_worker.error.connect(self._loader_thread.quit)  # type: ignore
-
-        self._loader_thread.start()
+        self._queue_loader_task("search", self.current_path, query)
 
     def _on_search_finished(self, results: list) -> None:
         """Handle search results from background thread."""
@@ -1172,15 +1179,10 @@ class FileExplorerWidget(QWidget):
             item = QTreeWidgetItem(["No results found", ""])
             self.tree_widget.addTopLevelItem(item)
 
-        self._loader_worker = None
-        self._loader_thread = None
-
     def _on_search_error(self, error_msg: str) -> None:
         """Handle search error."""
         self._spinner.stop()
         logger.error(f"Search failed: {error_msg}")
-        self._loader_worker = None
-        self._loader_thread = None
 
     def _run_local_recursive_search(self, query: str) -> None:
         """Search recursively on local filesystem."""
@@ -1202,8 +1204,8 @@ class FileExplorerWidget(QWidget):
                     full_path = os.path.join(root, name)
                     rel = os.path.relpath(full_path, self.current_path)
                     is_dir = os.path.isdir(full_path)
-                    size_str = (
-                        format_bytes(-1 if is_dir else os.path.getsize(full_path))
+                    size_str = format_bytes(
+                        -1 if is_dir else os.path.getsize(full_path)
                     )
                     results.append((rel, is_dir, size_str))
 
@@ -1306,9 +1308,11 @@ class FileExplorerWidget(QWidget):
         from src.workers.disk_usage_worker import DiskUsageWorker
 
         self._disk_thread = QThread(self)
+        self._disk_thread.setObjectName("FileSlingDiskUsage")
         self._disk_worker = DiskUsageWorker(
             self._sftp_background or self.sftp, self.current_path
         )
+        retain_worker_until_destroyed(self._disk_worker)
         self._disk_worker.moveToThread(self._disk_thread)
 
         self._disk_thread.started.connect(self._disk_worker.run)
@@ -1320,6 +1324,8 @@ class FileExplorerWidget(QWidget):
         )
         self._disk_worker.finished.connect(self._disk_thread.quit)
         self._disk_worker.error.connect(self._disk_thread.quit)
+        self._disk_worker.finished.connect(self._disk_worker.deleteLater)
+        self._disk_worker.error.connect(self._disk_worker.deleteLater)
         self._disk_thread.finished.connect(self._cleanup_disk_thread)
 
         self._disk_thread.start()
@@ -1368,7 +1374,6 @@ class FileExplorerWidget(QWidget):
     def _cleanup_disk_thread(self) -> None:
         """Clean up disk usage worker after completion."""
         if hasattr(self, "_disk_worker") and self._disk_worker:
-            self._disk_worker.deleteLater()
             self._disk_worker = None
         if hasattr(self, "_disk_thread") and self._disk_thread:
             self._disk_thread.deleteLater()
