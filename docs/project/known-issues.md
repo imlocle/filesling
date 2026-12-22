@@ -13,21 +13,27 @@ For planned work, see the [roadmap](roadmap.md). Recent fixes are in the
 
 ## Reports awaiting reproduction
 
-- **macOS Qt worker-thread segmentation fault (reported twice on December 7,
-  2026):** Both reports show `EXC_BAD_ACCESS` in `QObject::~QObject()` on an
-  unnamed `QThread`, without a Python traceback or symbol identifying the
-  worker. The first report occurred while a modal dialog was open; the second
-  occurred while the UI thread was idle. Explorer load/search replacement is
-  serialized, worker wrapper references are retained until Qt emits
-  `QObject.destroyed`, and worker threads now have descriptive names. The exact
-  cause remains unconfirmed until the user's action can be reproduced or a new
-  report identifies the worker.
+- **macOS Qt/Shiboken segmentation fault (reported five times on December 7,
+  2026):** All reports show `EXC_BAD_ACCESS` during QObject destruction. The
+  newest two identify the `FileSlingTorrentOperation` thread and fail in
+  Shiboken's `QThreadWrapper::disconnectNotify` override lookup. This points to
+  a possible wrapper-lifetime gap: worker wrappers were retained, but their
+  QThread wrappers were not explicitly retained until native destruction.
+  Explorer load/search replacement is serialized; all QThread and worker
+  wrappers are now retained through `QObject.destroyed`. The production
+  requirements lock pinned PySide6 6.10.0, which predates a Shiboken fix for a
+  crash retrieving method overrides from multiple threads. The newest report's
+  QtCore framework identifies as 6.10.2, so the dependency bump alone cannot be
+  treated as a fix; the wrapper-lifetime change also targets the reported stack.
+  The dependency floor is raised to 6.10.2 to align production with development.
+  These changes target the observed failure but need runtime confirmation.
 
 ## Other confirmed current issues
 
 No additional issues have been confirmed against the 3.8.0 codebase. The
-unresolved macOS crash report above remains under investigation. Older audit
-findings below are retained as leads that need revalidation.
+macOS crash still needs runtime confirmation after the lifecycle and dependency
+changes above. Older audit findings below are retained as leads that need
+revalidation.
 
 ---
 

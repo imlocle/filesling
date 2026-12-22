@@ -32,7 +32,7 @@ The workflows describe automation. Check the latest GitHub Actions run before tr
 - `rclone` and `rsync` are optional SSH transfer paths. FileSling verifies output and falls back to the next method if an optimized path is unavailable or fails.
 - Jellyfin refresh requires a reachable Jellyfin server, a valid API key, and a library already configured to watch the uploaded destination.
 - Torrent downloads continue in qBittorrent after FileSling closes. Automatic removal resumes when FileSling reconnects; Jellyfin scans still require FileSling to observe the completion transition.
-- Two December macOS crash reports show the same Qt worker-thread `QObject` segmentation fault. The app now retains Python wrappers until Qt confirms native object destruction and names worker threads, but the specific worker and root cause still need reproduction to confirm the fix.
+- Five December macOS crash reports show Qt/Shiboken `QObject` teardown segmentation faults. The newest two identify the torrent operation thread, and the latest report identifies QtCore 6.10.2. FileSling now retains QThread and worker wrappers through native destruction. The production dependency floor is raised to 6.10.2, but that version change alone is not a fix. Runtime confirmation of the lifecycle change is still needed.
 - The project does not provide cloud object storage or a hosted database. FileSling connects to storage that the user operates or has access to.
 
 ## Related documentation

@@ -23,9 +23,10 @@
 ### Reliability
 
 - [x] Queue explorer folder loads and searches so active worker objects are not discarded while their QThreads are still running
-- [x] Retain PySide worker wrappers until Qt emits `QObject.destroyed` to reduce the risk of Python garbage collection racing native deferred deletion
+- [x] Retain PySide worker and QThread wrappers until Qt emits `QObject.destroyed`, so native signal teardown can still access valid Shiboken wrappers
 - [x] Name background QThreads so future native crash reports can identify the responsible operation
-- [x] Record two December macOS Qt segmentation fault reports for follow-up reproduction; neither report identifies a specific worker
+- [x] Record five December macOS Qt/Shiboken segmentation fault reports; the latest two identify the torrent operation thread and method-override lookup
+- [x] Raise the production PySide6 minimum to 6.10.2 to match the development lock and include Shiboken's method-override fix; this is not a standalone fix for the reported crash
 
 ### Remote Torrent Downloads
 

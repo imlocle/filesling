@@ -75,7 +75,7 @@ src/
 │   ├── json_file.py                   Atomic JSON read/write helpers
 │   ├── logging_signal.py              Qt signal logger + JSON error log
 │   ├── media_path.py                  TV metadata hints from media paths
-│   ├── qt_worker_lifecycle.py         Retains PySide wrappers through native QObject deletion
+│   ├── qt_worker_lifecycle.py         Retains PySide QObject and QThread wrappers through deletion
 │   └── theme.py                       Theme management
 ├── views/
 │   ├── dialogs/
@@ -385,12 +385,12 @@ This eliminates thread contention: Paramiko SFTP is NOT thread-safe, so each con
 
 ## Worker Lifetime and Cleanup
 
-Background QObject workers have descriptive thread names and are retained by
-`retain_worker_until_destroyed()` until Qt emits `QObject.destroyed`. The shared
-keeper prevents Shiboken from collecting a Python wrapper while Qt still has a
-deferred native deletion pending. Explorer directory and search tasks also queue
-new work until an active SFTP worker exits, avoiding premature worker teardown
-and overlapping calls on the same SFTP client.
+Background QObject workers and their QThread wrappers have descriptive thread
+names and are retained by `retain_qobject_until_destroyed()` until Qt emits
+`QObject.destroyed`. This keeps Shiboken wrappers available while Qt disconnects
+signals during native object teardown. Explorer directory and search tasks also
+queue new work until an active SFTP worker exits, avoiding premature worker
+teardown and overlapping calls on the same SFTP client.
 
 ### Threading Pattern: Quick Fix
 
@@ -495,7 +495,7 @@ This avoids cross-thread violations (no `self.thread().quit()` from within the w
 
 | Package         | Version | Purpose                      |
 | --------------- | ------- | ---------------------------- |
-| PySide6         | ≥6.10.0 | Qt UI framework              |
+| PySide6         | ≥6.10.2 | Qt UI framework              |
 | Paramiko        | ≥3.5.1  | SSH/SFTP                     |
 | Pydantic        | ≥2.0.0  | Settings validation          |
 | send2trash      | ≥1.8.3  | Safe file deletion           |
