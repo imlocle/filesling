@@ -15,7 +15,7 @@ from src.services.activity_history_service import ActivityHistoryService
 from src.services.remote_media_service import RemoteMediaService
 from src.utils.icons import get_file_icon
 from src.utils.logging_signal import logger
-from src.utils.qt_worker_lifecycle import retain_worker_until_destroyed
+from src.utils.qt_worker_lifecycle import retain_qobject_until_destroyed
 from src.widgets.transfer_queue_widget import TransferStatus
 from src.widgets.tree_widgets import SortableTreeWidgetItem
 from src.workers.quick_fix_worker import QuickFixWorker
@@ -295,8 +295,9 @@ class MediaToolsController:
 
         thread = QThread(self._view)
         thread.setObjectName("FileSlingQuickFix")
+        retain_qobject_until_destroyed(thread)
         worker = QuickFixWorker(transport, command)
-        retain_worker_until_destroyed(worker)
+        retain_qobject_until_destroyed(worker)
         worker.moveToThread(thread)
         self._quick_fix_threads.append((thread, worker))
 

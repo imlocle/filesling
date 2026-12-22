@@ -14,7 +14,7 @@ from src.models.torrent_file import TorrentFile
 from src.services.connection_manager_service import ConnectionManagerService
 from src.utils.constants import CONN_TYPE_SSH
 from src.utils.logging_signal import logger
-from src.utils.qt_worker_lifecycle import retain_worker_until_destroyed
+from src.utils.qt_worker_lifecycle import retain_qobject_until_destroyed
 from src.views.dialogs.torrent_downloads_dialog import TorrentDownloadsDialog
 from src.views.dialogs.torrent_files_dialog import TorrentFilesDialog
 from src.workers.torrent_operation_worker import TorrentOperationWorker
@@ -455,6 +455,7 @@ class TorrentDownloadController(QObject):
             )
         self._thread = QThread(self._view)
         self._thread.setObjectName("FileSlingTorrentOperation")
+        retain_qobject_until_destroyed(self._thread)
         self._worker = TorrentOperationWorker(
             transport=transport,
             webui_port=self._webui_port,
@@ -465,13 +466,13 @@ class TorrentDownloadController(QObject):
             save_path=save_path,
             file_indexes=file_indexes,
         )
-        retain_worker_until_destroyed(self._worker)
+        retain_qobject_until_destroyed(self._worker)
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
         self._worker.result.connect(self._on_result)
         self._worker.error.connect(self._on_error)
         self._worker.done.connect(self._thread.quit)
-        self._worker.done.connect(self._worker.deleteLater)
+        self._thread.finished.connect(self._worker.deleteLater)
         self._thread.finished.connect(self._on_thread_finished)
         self._thread.start()
 

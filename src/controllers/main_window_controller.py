@@ -13,7 +13,7 @@ from src.services.activity_history_service import ActivityHistoryService
 from src.services.connection_manager_service import ConnectionManagerService
 from src.services.sleep_inhibitor_service import SleepInhibitorService
 from src.utils.logging_signal import logger
-from src.utils.qt_worker_lifecycle import retain_worker_until_destroyed
+from src.utils.qt_worker_lifecycle import retain_qobject_until_destroyed
 from src.utils.theme import apply_theme
 from src.views.settings_window import SettingsWindow
 from src.widgets.transfer_queue_widget import TransferStatus
@@ -312,8 +312,9 @@ class MainWindowController:
 
         self._jellyfin_thread = QThread(self.view)
         self._jellyfin_thread.setObjectName("FileSlingJellyfinRefresh")
+        retain_qobject_until_destroyed(self._jellyfin_thread)
         self._jellyfin_worker = JellyfinRefreshWorker(server_url, api_key)
-        retain_worker_until_destroyed(self._jellyfin_worker)
+        retain_qobject_until_destroyed(self._jellyfin_worker)
         self._jellyfin_worker.moveToThread(self._jellyfin_thread)
         self._jellyfin_thread.started.connect(self._jellyfin_worker.run)
         self._jellyfin_worker.error.connect(self._on_jellyfin_refresh_error)

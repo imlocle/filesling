@@ -30,7 +30,7 @@ from src.utils.constants import (
     TIMEOUT_FFMPEG_INSTALL,
 )
 from src.utils.logging_signal import logger
-from src.utils.qt_worker_lifecycle import retain_worker_until_destroyed
+from src.utils.qt_worker_lifecycle import retain_qobject_until_destroyed
 
 if TYPE_CHECKING:
     from src.views.main_window import MainWindow
@@ -231,8 +231,9 @@ class ConnectionController(QObject):
 
         self._connect_thread = QThread(self.view)
         self._connect_thread.setObjectName("FileSlingConnection")
+        retain_qobject_until_destroyed(self._connect_thread)
         self._connect_worker = ConnectionWorker(self.connection_manager)
-        retain_worker_until_destroyed(self._connect_worker)
+        retain_qobject_until_destroyed(self._connect_worker)
         self._connect_worker.moveToThread(self._connect_thread)
 
         self._connect_thread.started.connect(self._connect_worker.run)

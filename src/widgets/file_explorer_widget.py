@@ -48,7 +48,7 @@ from src.services.activity_history_service import ActivityHistoryService
 from src.services.nfo_metadata_cache_service import NfoMetadataCacheService
 from src.utils.file_size import format_bytes, get_directory_size
 from src.utils.logging_signal import logger
-from src.utils.qt_worker_lifecycle import retain_worker_until_destroyed
+from src.utils.qt_worker_lifecycle import retain_qobject_until_destroyed
 from src.widgets.loading_spinner import LoadingSpinner
 from src.widgets.tree_widgets import DragDropTreeWidget, SortableTreeWidgetItem
 from src.workers.directory_loader import DirectoryLoader
@@ -692,6 +692,7 @@ class FileExplorerWidget(QWidget):
         """Create a worker with cleanup tied to its owning thread's shutdown."""
         thread = QThread(self)
         thread.setObjectName(f"FileSlingExplorer-{task_type}")
+        retain_qobject_until_destroyed(thread)
         self._loader_thread = thread
 
         if task_type == "search":
@@ -713,7 +714,7 @@ class FileExplorerWidget(QWidget):
             worker.error.connect(self._on_load_error)
 
         self._loader_worker = worker
-        retain_worker_until_destroyed(worker)
+        retain_qobject_until_destroyed(worker)
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
         worker.finished.connect(thread.quit)
@@ -856,10 +857,11 @@ class FileExplorerWidget(QWidget):
 
         self._nfo_thread = QThread(self)
         self._nfo_thread.setObjectName("FileSlingNfoCache")
+        retain_qobject_until_destroyed(self._nfo_thread)
         self._nfo_worker = NfoCacheWorker(
             self._detail_sftp, directory, names, generation
         )
-        retain_worker_until_destroyed(self._nfo_worker)
+        retain_qobject_until_destroyed(self._nfo_worker)
         self._nfo_worker.moveToThread(self._nfo_thread)
         self._nfo_thread.started.connect(self._nfo_worker.run)
         self._nfo_worker.loaded.connect(self._on_nfo_cache_loaded)
@@ -1309,10 +1311,11 @@ class FileExplorerWidget(QWidget):
 
         self._disk_thread = QThread(self)
         self._disk_thread.setObjectName("FileSlingDiskUsage")
+        retain_qobject_until_destroyed(self._disk_thread)
         self._disk_worker = DiskUsageWorker(
             self._sftp_background or self.sftp, self.current_path
         )
-        retain_worker_until_destroyed(self._disk_worker)
+        retain_qobject_until_destroyed(self._disk_worker)
         self._disk_worker.moveToThread(self._disk_thread)
 
         self._disk_thread.started.connect(self._disk_worker.run)

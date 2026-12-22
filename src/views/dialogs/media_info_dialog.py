@@ -37,7 +37,7 @@ from src.utils.constants import (
 )
 from src.utils.logging_signal import logger
 from src.utils.media_path import infer_tv_metadata_from_path
-from src.utils.qt_worker_lifecycle import retain_worker_until_destroyed
+from src.utils.qt_worker_lifecycle import retain_qobject_until_destroyed
 
 
 class MediaInfoDialog(QDialog):
@@ -423,8 +423,9 @@ class MediaInfoDialog(QDialog):
 
         self._imdb_thread = QThread(self)
         self._imdb_thread.setObjectName("FileSlingIMDbLookup")
+        retain_qobject_until_destroyed(self._imdb_thread)
         self._imdb_worker = IMDbWorker(imdb_id, omdb_key, tmdb_key)
-        retain_worker_until_destroyed(self._imdb_worker)
+        retain_qobject_until_destroyed(self._imdb_worker)
         self._imdb_worker.moveToThread(self._imdb_thread)
 
         self._imdb_thread.started.connect(self._imdb_worker.run)

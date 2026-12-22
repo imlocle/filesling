@@ -21,7 +21,7 @@ from src.services.rsync_service import RsyncConfig
 from src.services.transfer_queue_service import TransferQueueService
 from src.utils.constants import MAX_UPLOAD_RETRIES
 from src.utils.logging_signal import logger
-from src.utils.qt_worker_lifecycle import retain_worker_until_destroyed
+from src.utils.qt_worker_lifecycle import retain_qobject_until_destroyed
 from src.workers.transfer_worker import TransferWorker
 
 
@@ -243,6 +243,7 @@ class ManualTransferController(QObject):
         try:
             self._active_thread = QThread(self)
             self._active_thread.setObjectName("FileSlingTransfer")
+            retain_qobject_until_destroyed(self._active_thread)
 
             # Build optional SSH fast-path configurations. Password auth and
             # encrypted keys stay on the Paramiko-backed transfer path.
@@ -258,7 +259,7 @@ class ManualTransferController(QObject):
                 rclone_config=rclone_config,
                 rsync_config=rsync_config,
             )
-            retain_worker_until_destroyed(self._active_worker)
+            retain_qobject_until_destroyed(self._active_worker)
             self._active_worker.moveToThread(self._active_thread)
 
             # Connect signals
