@@ -9,6 +9,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 import pytest
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from src.controllers.connection_controller import ConnectionController
@@ -27,14 +28,24 @@ def qapp():
     return app
 
 
+class MockExplorer(QObject):
+    remote_load_finished = Signal(bool)
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.sftp = MagicMock()
+        self._loader_thread = None
+        self.set_sftp = MagicMock()
+        self.set_sftp_metadata = MagicMock()
+        self.set_sftp_background = MagicMock()
+        self.refresh = MagicMock()
+
+
 @pytest.fixture
 def mock_view(qapp):
     """Create a mock MainWindow (real QWidget for QObject parenting)."""
     widget = QWidget()
-    widget.remote_explorer = MagicMock()
-    widget.remote_explorer.sftp = MagicMock()
-    widget.remote_explorer._detail_panel = MagicMock()
-    widget.remote_explorer._loader_thread = None
+    widget.remote_explorer = MockExplorer(widget)
     widget.connect_btn = MagicMock()
     widget.connection_status_label = MagicMock()
     widget.connection_status_label.objectName.return_value = "connection_connected"
@@ -86,6 +97,7 @@ def controller(mock_view, mock_settings, mock_connection_manager):
         connection_manager=mock_connection_manager,
         parent=None,
     )
+    ctrl.bind_remote_explorer(mock_view.remote_explorer)
     return ctrl
 
 
@@ -237,7 +249,7 @@ class TestSSHCallbacks:
         mock_view.remote_explorer.set_sftp.assert_called_once_with(
             mock_connection_manager.sftp_client
         )
-        mock_view.remote_explorer._detail_panel.set_sftp.assert_called_once_with(
+        mock_view.remote_explorer.set_sftp_metadata.assert_called_once_with(
             mock_connection_manager.sftp_metadata
         )
         mock_view.remote_explorer.set_sftp_background.assert_called_once_with(
@@ -363,19 +375,32 @@ class TestReconnectGuard:
         assert controller._reconnecting is True
         assert controller._reconnect_attempts == 1
 
-    def test_reconnect_success_resets_attempts(
-        self, controller, mock_connection_manager
+    @pytest.mark.parametrize(
+        "load_succeeded, expected_attempts", [(True, 0), (False, 2)]
+    )
+    def test_reconnect_waits_for_explorer_load(
+        self,
+        controller,
+        mock_view,
+        mock_connection_manager,
+        load_succeeded,
+        expected_attempts,
     ):
-        """The async success slot clears the counter and rebinds the client."""
+        """Only a successful directory load clears the SSH retry counter."""
         controller._reconnecting = True
         controller._reconnect_attempts = 2
-        mock_connection_manager.sftp_client = MagicMock()
 
         controller._on_reconnect_succeeded()
 
-        assert controller._reconnect_attempts == 0
+        assert controller._reconnect_attempts == 2
         assert controller._reconnecting is False
-        controller.view.remote_explorer.set_sftp.assert_called()
+        mock_view.remote_explorer.set_sftp.assert_called_once_with(
+            mock_connection_manager.sftp_client
+        )
+        mock_view.remote_explorer.refresh.assert_called_once_with()
+
+        mock_view.remote_explorer.remote_load_finished.emit(load_succeeded)
+        assert controller._reconnect_attempts == expected_attempts
 
     def test_connection_lost_gives_up_after_max_attempts(
         self, controller, mock_connection_manager
@@ -480,16 +505,23 @@ class TestLocalReconnect:
             "device_id": "ABC123",
         }
 
-    def test_adb_reconnect_success_resets_attempts(
-        self, controller, mock_settings, mock_view
+    @pytest.mark.parametrize(
+        "load_succeeded, expected_attempts", [(True, 0), (False, 1)]
+    )
+    def test_adb_reconnect_waits_for_explorer_load(
+        self, controller, mock_settings, mock_view, load_succeeded, expected_attempts
     ):
-        """A recovered ADB explorer failure clears the attempt counter."""
+        """Only a successful directory load clears the ADB retry counter."""
         self._make_adb_server(mock_settings)
-        mock_view.remote_explorer.sftp = MagicMock()  # live client after reconnect
-        with patch.object(controller, "_connect_adb"):
+        with patch.object(controller, "_connect_adb") as connect_adb:
             controller.handle_explorer_failure("Socket is closed")
-        assert controller._reconnect_attempts == 0
+
+        connect_adb.assert_called_once_with(mock_settings.get_server.return_value)
+        assert controller._reconnect_attempts == 1
         assert controller._reconnecting is False
+
+        mock_view.remote_explorer.remote_load_finished.emit(load_succeeded)
+        assert controller._reconnect_attempts == expected_attempts
 
     def test_adb_reconnect_gives_up_after_max(
         self, controller, mock_settings, mock_view

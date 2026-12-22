@@ -3,11 +3,14 @@ Tests for the activity history service.
 """
 
 import json
+from unittest.mock import Mock
 
 import pytest
 
+from src.repositories.activity_history_repository import ActivityHistoryRepository
 from src.services.activity_history_service import (
     ActivityHistoryService,
+    ActivityHistorySettings,
     ActivityRecord,
 )
 from src.utils.constants import MAX_ACTIVITY_HISTORY as MAX_HISTORY
@@ -39,12 +42,18 @@ class TestActivityRecord:
 
 class TestActivityHistoryService:
     @pytest.fixture
-    def service(self, tmp_dir):
-        """Create a service with a temp history file."""
-        svc = ActivityHistoryService.__new__(ActivityHistoryService)
-        svc._history_path = tmp_dir / "test_history.json"
-        svc._records = []
-        return svc
+    def repository(self, tmp_dir):
+        return ActivityHistoryRepository(tmp_dir / "history.json")
+
+    @pytest.fixture
+    def settings(self):
+        settings = Mock(spec=ActivityHistorySettings)
+        settings.get_activity_history_enabled_for_server.return_value = True
+        return settings
+
+    @pytest.fixture
+    def service(self, repository, settings):
+        return ActivityHistoryService(repository=repository, settings=settings)
 
     def test_add_record(self, service):
         service.add(filename="test.mp4", action="upload", source="/tmp/test.mp4")
@@ -55,6 +64,12 @@ class TestActivityHistoryService:
     def test_add_with_direction_compat(self, service):
         service.add(filename="old.mp4", action="", direction="upload")
         assert service.records[0].action == "upload"
+
+    def test_disabled_history_is_not_written(self, service, repository, settings):
+        settings.get_activity_history_enabled_for_server.return_value = False
+        service.add(filename="private.mp4", action="upload")
+        assert service.records == []
+        assert not repository.path.exists()
 
     def test_search(self, service):
         service.add(filename="video.mp4", action="upload")
@@ -94,26 +109,15 @@ class TestActivityHistoryService:
 
         assert len(service.records) <= MAX_HISTORY
 
-    def test_persistence(self, tmp_dir):
+    def test_persistence(self, service, repository, settings):
         """Test that records persist to disk and can be reloaded."""
-        history_path = tmp_dir / "history.json"
+        service.add(filename="persisted.mp4", action="upload")
 
-        # Create service and add records
-        svc = ActivityHistoryService.__new__(ActivityHistoryService)
-        svc._history_path = history_path
-        svc._records = []
-        svc.add(filename="persisted.mp4", action="upload")
-
-        # Verify file was written
-        assert history_path.exists()
-        data = json.loads(history_path.read_text())
+        data = json.loads(repository.path.read_text(encoding="utf-8"))
         assert len(data) == 1
         assert data[0]["filename"] == "persisted.mp4"
 
-        # Create new service and verify it loads
-        svc2 = ActivityHistoryService.__new__(ActivityHistoryService)
-        svc2._history_path = history_path
-        svc2._records = []
-        svc2._load()
-        assert len(svc2.records) == 1
-        assert svc2.records[0].filename == "persisted.mp4"
+        reloaded = ActivityHistoryService(
+            repository=ActivityHistoryRepository(repository.path), settings=settings
+        )
+        assert reloaded.records == service.records

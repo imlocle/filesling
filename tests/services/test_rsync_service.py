@@ -215,9 +215,14 @@ class TestBuildRsyncConfigInController:
         mock_settings.ssh_key_path = "~/.ssh/id_rsa"
         mock_settings.ssh_port = 22
         mock_settings.config.use_rsync = True
+        mock_settings.config.current_server_id = "test-server"
+        mock_settings.get_server_secret.return_value = None
         controller.settings = mock_settings
 
         result = controller._build_rsync_config("ssh", {"name": "Server"})
+        mock_settings.get_server_secret.assert_called_once_with(
+            "test-server", "password"
+        )
         assert result is not None
         assert result.host == "192.168.1.100"
         assert result.username == "user"
@@ -239,9 +244,14 @@ class TestBuildRsyncConfigInController:
         controller = ManualTransferController.__new__(ManualTransferController)
         mock_settings = MagicMock()
         mock_settings.config.use_rsync = True
+        mock_settings.config.current_server_id = "test-server"
+        mock_settings.get_server_secret.return_value = "secret"
         controller.settings = mock_settings
 
-        result = controller._build_rsync_config("ssh", {"password": "secret"})
+        result = controller._build_rsync_config("ssh", {"name": "Server"})
+        mock_settings.get_server_secret.assert_called_once_with(
+            "test-server", "password"
+        )
         assert result is None
 
     def test_returns_none_when_setting_off(self):

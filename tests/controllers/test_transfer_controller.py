@@ -82,17 +82,19 @@ class TestQueuedTransfer:
         )
         assert transfer.total_bytes == 7
 
-    def test_total_bytes_skips_hidden_files(self, tmp_dir):
+    def test_total_bytes_includes_hidden_files(self, tmp_dir):
         (tmp_dir / "visible.txt").write_text("yes")  # 3 bytes
         (tmp_dir / ".hidden").write_text("no")  # 2 bytes
+        hidden_dir = tmp_dir / ".hidden_dir"
+        hidden_dir.mkdir()
+        (hidden_dir / "nested.txt").write_text("data")  # 4 bytes
 
         transfer = QueuedTransfer(
             local_paths=[str(tmp_dir)],
             remote_destination="/remote",
             delete_after=False,
         )
-        # Only visible.txt should be counted
-        assert transfer.total_bytes == 3
+        assert transfer.total_bytes == 9
 
     def test_to_dict(self):
         transfer = QueuedTransfer(

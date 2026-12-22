@@ -225,70 +225,46 @@ class TestGetVideoDuration:
 
 
 class TestReplaceOriginal:
-    def test_replace_different_extension(self):
-        """Replacing .mkv original with .mp4 converted should rm + mv."""
+    @pytest.fixture
+    def ssh_session(self):
         transport = MagicMock()
-        session1 = MagicMock()
-        session1.recv_exit_status.return_value = 0
-        session2 = MagicMock()
-        session2.recv_exit_status.return_value = 0
-        transport.open_session.side_effect = [session1, session2]
-
+        session = transport.open_session.return_value
+        session.recv_exit_status.return_value = 0
         client = MagicMock()
         client.get_channel.return_value = MagicMock(
             get_transport=MagicMock(return_value=transport)
         )
+        return client, transport, session
 
+    def test_replace_different_extension(self, ssh_session):
+        """Remove the original only after installing the converted file."""
+        client, transport, session = ssh_session
         replace_original(client, "/remote/movie.mkv", "/remote/movie_converted.mp4")
 
-        # First call: rm original
-        session1.exec_command.assert_called_once()
-        rm_cmd = session1.exec_command.call_args[0][0]
-        assert "rm -f" in rm_cmd
-        assert "movie.mkv" in rm_cmd
-
-        # Second call: mv converted to final
-        session2.exec_command.assert_called_once()
-        mv_cmd = session2.exec_command.call_args[0][0]
-        assert "mv" in mv_cmd
-        assert "movie_converted.mp4" in mv_cmd
-        assert "movie.mp4" in mv_cmd  # final name
-
-    def test_replace_same_extension(self):
-        """If original is .mp4 and converted is .mp4, no rm needed (same final path)."""
-        transport = MagicMock()
-        session1 = MagicMock()
-        session1.recv_exit_status.return_value = 0
-        # Only mv should be called (original_path == final_path skips rm)
-        transport.open_session.return_value = session1
-
-        client = MagicMock()
-        client.get_channel.return_value = MagicMock(
-            get_transport=MagicMock(return_value=transport)
+        transport.open_session.assert_called_once()
+        session.exec_command.assert_called_once_with(
+            "if [ -e /remote/movie.mp4 ]; then exit 17; fi; "
+            "mv /remote/movie_converted.mp4 /remote/movie.mp4 "
+            "&& rm -f /remote/movie.mkv"
         )
 
+    def test_replace_same_extension(self, ssh_session):
+        client, transport, session = ssh_session
         replace_original(client, "/remote/movie.mp4", "/remote/movie_converted.mp4")
-
-        # The rm is skipped because original.mp4 == final.mp4
-        mv_cmd = session1.exec_command.call_args[0][0]
-        assert "mv" in mv_cmd
-
-    def test_mv_failure_raises(self):
-        """If mv fails, should raise RuntimeError."""
-        transport = MagicMock()
-        session1 = MagicMock()
-        session1.recv_exit_status.return_value = 0
-        session2 = MagicMock()
-        session2.recv_exit_status.return_value = 1  # mv fails
-        transport.open_session.side_effect = [session1, session2]
-
-        client = MagicMock()
-        client.get_channel.return_value = MagicMock(
-            get_transport=MagicMock(return_value=transport)
+        transport.open_session.assert_called_once()
+        session.exec_command.assert_called_once_with(
+            "mv /remote/movie_converted.mp4 /remote/movie.mp4"
         )
 
-        with pytest.raises(RuntimeError, match="Failed to rename"):
+    @pytest.mark.parametrize(
+        "exit_status, message", [(1, "Failed to rename"), (17, "already exists")]
+    )
+    def test_replacement_failure_raises(self, ssh_session, exit_status, message):
+        client, transport, session = ssh_session
+        session.recv_exit_status.return_value = exit_status
+        with pytest.raises(RuntimeError, match=message):
             replace_original(client, "/remote/movie.mkv", "/remote/movie_converted.mp4")
+        transport.open_session.assert_called_once()
 
     def test_no_transport_raises(self):
         """No SSH connection should raise RuntimeError."""

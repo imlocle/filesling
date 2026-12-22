@@ -2,10 +2,14 @@
 Shared fixtures for FileSling tests.
 """
 
+import os
 import tempfile
 from pathlib import Path
 
 import pytest
+
+# Use the same headless Qt platform as CI unless explicitly overridden.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
 @pytest.fixture

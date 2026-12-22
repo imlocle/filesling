@@ -243,15 +243,23 @@ class TestServerConfigToDict:
         assert d["device_id"] == "UDID-123"
         assert "host" not in d
 
-    def test_password_included_when_set(self):
+    def test_credentials_excluded_when_set(self):
         config = ServerConfig(
             connection_type="ssh",
             host="10.0.0.5",
             username="admin",
             password="secret",
+            key_passphrase="phrase",
+            jellyfin_api_key="api-key",
+            qbittorrent_password="torrent-password",
         )
         d = config.to_dict()
-        assert d["password"] == "secret"
+        assert {
+            "password",
+            "key_passphrase",
+            "jellyfin_api_key",
+            "qbittorrent_password",
+        }.isdisjoint(d)
 
     def test_password_excluded_when_empty(self):
         config = ServerConfig(
@@ -318,8 +326,8 @@ class TestServerConfigRoundtrip:
         assert restored.username == original.username
         assert restored.ssh_key_path == original.ssh_key_path
         assert restored.ssh_port == original.ssh_port
-        assert restored.password == original.password
-        assert restored.key_passphrase == original.key_passphrase
+        assert restored.password == ""
+        assert restored.key_passphrase == ""
         assert restored.remote_base_dir == original.remote_base_dir
         assert restored.download_directory == original.download_directory
         assert restored.extension_filter == original.extension_filter
