@@ -27,7 +27,7 @@ pyproject.toml           # Package metadata + optional dependency groups
 | --------------- | ------- | ---------------------------- |
 | paramiko        | ≥3.5.1  | SSH/SFTP transfers           |
 | pydantic        | ≥2.0.0  | Settings validation          |
-| pyside6         | ≥6.10.0 | Qt UI framework              |
+| pyside6         | ≥6.10.2 | Qt UI framework              |
 | send2trash      | ≥1.8.3  | Safe file deletion           |
 `pymobiledevice3>=4.0.0` is optional iOS support. It is declared in the `ios` optional dependency group and included in `requirements-dev.in` for development.
 
