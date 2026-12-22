@@ -1,4 +1,4 @@
-.PHONY: help install dev-install build test lint format clean run release
+.PHONY: help install dev-install build build-macos test lint format clean run release
 
 PYTHON = .venv/bin/python
 PIP = .venv/bin/pip
@@ -19,6 +19,7 @@ help:
 	@echo ""
 	@echo "Build & Release:"
 	@echo "  make build         Build wheel and source distributions"
+	@echo "  make build-macos   Build and verify the macOS DMG"
 	@echo "  make release V=X.Y.Z   Bump version, merge to main, tag, push"
 	@echo "  make clean         Remove build artifacts and cache"
 
@@ -43,6 +44,9 @@ test:
 
 build: clean
 	$(PYTHON) -m build
+
+build-macos:
+	PYTHON="$(PYTHON)" ./scripts/build_exe.sh --dmg
 
 clean:
 	rm -rf build/ dist/ *.egg-info

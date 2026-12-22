@@ -59,10 +59,34 @@ python -m build
 
 # Build the macOS app bundle with PyInstaller
 ./scripts/build_exe.sh
+
+# Build and verify the macOS release disk image
+make build-macos
 ```
 
-The standalone local script produces `dist/FileSling.app`. The tagged workflow is responsible for the published DMG and Windows ZIP.
+The standalone script produces `dist/FileSling.app`. On an Apple Silicon Mac,
+use an ARM64 Python 3.13 environment with `requirements.txt`,
+`pymobiledevice3`, and `pyinstaller` installed. The `build-macos` target uses
+`.venv/bin/python` by default and writes the verified image to
+`dist/FileSling.dmg`. The tagged workflow runs the same target.
 
 ## Recovery from a failed tagged build
 
-Fix and commit the build issue, then follow the repository's tag recovery procedure. Before deleting or moving a published tag, check whether a GitHub Release already exists and review its attached artifacts. Prefer a new patch version when a release has already been announced or distributed.
+If GitHub cancels the macOS job while it waits for a hosted runner, the build
+has yet to run. You can rerun that job or recover the release with a local DMG
+when runner capacity remains unavailable.
+
+1. Build from a clean checkout of the exact release tag on an Apple Silicon Mac.
+   For tags with the `build-macos` target, run `make build-macos`. For earlier
+   tags, follow the macOS build and DMG commands in that tag's
+   `.github/workflows/publish.yml` and run `hdiutil verify FileSling.dmg`.
+2. Download and extract the successful `dist` and `windows-zip` artifacts from
+   the same tagged GitHub Actions run.
+3. Check whether a GitHub Release already exists for the tag. If the release
+   job was skipped, create a draft using the existing tag and attach the wheel,
+   source archive, `FileSling-Windows.zip`, and verified `FileSling.dmg`.
+   Review the asset list before publishing.
+
+If a build step itself fails, fix the underlying issue and release from a tag
+that includes the fix. Prefer a new patch version when a release has already
+been announced or distributed.

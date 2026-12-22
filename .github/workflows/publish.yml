@@ -52,31 +52,15 @@ jobs:
           pip install pymobiledevice3
           pip install pyinstaller pillow
 
-      - name: Build .app with PyInstaller
-        run: |
-          pyinstaller \
-            --name=FileSling \
-            --windowed \
-            --icon=assets/icons/filesling_logo.png \
-            --add-data="assets:assets" \
-            --hidden-import=paramiko \
-            --hidden-import=pydantic \
-            --hidden-import=PySide6 \
-            --hidden-import=pymobiledevice3 \
-            main.py
-
-      - name: Create DMG
-        run: |
-          mkdir -p dmg_contents
-          cp -R dist/FileSling.app dmg_contents/
-          ln -s /Applications dmg_contents/Applications
-          hdiutil create -volname "FileSling" -srcfolder dmg_contents -ov -format UDZO FileSling.dmg
+      - name: Build and verify macOS DMG
+        run: make build-macos PYTHON=python
 
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v5
         with:
           name: macos-dmg
-          path: FileSling.dmg
+          path: dist/FileSling.dmg
+          if-no-files-found: error
 
   build-windows:
     runs-on: windows-latest
