@@ -18,7 +18,11 @@ from src.models.errors import (
     RemoteDirectoryError,
     TransferVerificationError,
 )
-from src.services.rclone_service import RcloneConfig, RcloneTransfer, is_rclone_available
+from src.services.rclone_service import (
+    RcloneConfig,
+    RcloneTransfer,
+    is_rclone_available,
+)
 from src.services.rsync_service import RsyncConfig, RsyncTransfer, is_rsync_available
 from src.utils.file_size import get_local_path_size
 from src.utils.logging_signal import logger

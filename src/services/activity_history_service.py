@@ -11,7 +11,11 @@ from typing import List, Optional, Protocol
 
 from src.models.activity import ActivityRecord
 from src.repositories.activity_history_repository import ActivityHistoryRepository
-from src.utils.constants import ACTIVITY_HISTORY_FILE, APP_DATA_DIR, MAX_ACTIVITY_HISTORY
+from src.utils.constants import (
+    ACTIVITY_HISTORY_FILE,
+    APP_DATA_DIR,
+    MAX_ACTIVITY_HISTORY,
+)
 from src.utils.logging_signal import logger
 
 

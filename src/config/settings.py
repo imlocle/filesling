@@ -236,9 +236,7 @@ class Settings:
         if legacy:
             return str(legacy)
         if server_id:
-            global_value = retrieve_password(
-                self._server_secret_account("", field)
-            )
+            global_value = retrieve_password(self._server_secret_account("", field))
             if global_value is not None:
                 return global_value
         return None

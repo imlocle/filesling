@@ -220,9 +220,7 @@ class ADBClient:
             timeout=600,
         ).strip()
         digest = output.split(maxsplit=1)[0].lower()
-        if len(digest) != 64 or any(
-            char not in "0123456789abcdef" for char in digest
-        ):
+        if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
             raise IOError(f"Could not read a SHA-256 digest for {path}")
         return digest
 

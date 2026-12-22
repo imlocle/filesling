@@ -167,9 +167,7 @@ class QuickFixDialog(QDialog):
         return self._subtitle_picker.expanded
 
     def _on_accept(self) -> None:
-        strip_subtitles, keep_subtitle_indices = (
-            self._subtitle_picker.get_selection()
-        )
+        strip_subtitles, keep_subtitle_indices = self._subtitle_picker.get_selection()
         strip_audio, keep_audio_indices = self._audio_picker.get_selection()
         if keep_subtitle_indices is not None:
             strip_subtitles = True

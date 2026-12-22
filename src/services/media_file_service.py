@@ -53,9 +53,7 @@ class MediaFileService:
         else:
             sidecar_exists = os.path.isfile(old_nfo)
             if sidecar_exists and os.path.exists(new_nfo):
-                same_case_insensitive_path = (
-                    os.path.samefile(old_nfo, new_nfo)
-                )
+                same_case_insensitive_path = os.path.samefile(old_nfo, new_nfo)
                 if not same_case_insensitive_path:
                     raise FileExistsError(f"NFO sidecar already exists: {new_nfo}")
 

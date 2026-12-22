@@ -154,9 +154,7 @@ class DirectoryLoader(QObject):
                 results.append((entry, is_dir, size_str, size_bytes))
 
             if self.is_remote:
-                self.nfo_files_found.emit(
-                    self.path, self.generation, self.nfo_names
-                )
+                self.nfo_files_found.emit(self.path, self.generation, self.nfo_names)
             self.finished.emit(results)
 
         except Exception as e:

@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, Signal
 
 from src.clients.ssh_command_client import open_ssh_session
 
+
 class DiskUsageWorker(QObject):
     """Background worker that queries remote filesystem disk usage via SSH."""
 

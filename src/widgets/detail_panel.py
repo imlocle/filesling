@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
 )
 
 
-
 class DetailPanel(QWidget):
     """
     Side panel that shows file details on selection.

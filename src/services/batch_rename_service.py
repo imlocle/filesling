@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
-from stat import S_ISDIR
 from dataclasses import dataclass, field
+from stat import S_ISDIR
 from typing import List, Optional, Protocol
 
 from src.services.activity_history_service import ActivityHistoryService
@@ -60,9 +60,7 @@ class BatchRenameService:
                 new_path = self._available_suffixed_path(
                     new_path, is_remote=is_remote, sftp=sftp
                 )
-                result.collisions.append(
-                    f"{new_name} → {os.path.basename(new_path)}"
-                )
+                result.collisions.append(f"{new_name} → {os.path.basename(new_path)}")
 
             try:
                 is_directory = self._is_directory(path, is_remote, sftp)

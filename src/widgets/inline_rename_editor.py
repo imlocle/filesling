@@ -103,7 +103,9 @@ class InlineRenameEditor:
         new_path = os.path.join(current_path, new_name)
 
         try:
-            size_data = item.data(1, Qt.ItemDataRole.UserRole) if item is not None else None
+            size_data = (
+                item.data(1, Qt.ItemDataRole.UserRole) if item is not None else None
+            )
             is_directory = (
                 size_data is not None and size_data < 0
                 if self._is_remote

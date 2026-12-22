@@ -213,9 +213,7 @@ def convert_video(
         if not transport:
             raise RuntimeError("No SSH connection")
 
-        exit_code = _run_conversion_session(
-            transport, cmd, duration, progress_cb
-        )
+        exit_code = _run_conversion_session(transport, cmd, duration, progress_cb)
 
         if exit_code != 0:
             raise RuntimeError(f"ffmpeg exited with code {exit_code}")

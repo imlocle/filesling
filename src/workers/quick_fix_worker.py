@@ -7,6 +7,7 @@ from PySide6.QtCore import QObject, Signal
 
 from src.clients.ssh_command_client import open_ssh_session
 
+
 class QuickFixWorker(QObject):
     """Run a prepared remote command without blocking the UI thread."""
 
